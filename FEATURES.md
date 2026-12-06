@@ -1,6 +1,8 @@
-# Features — MJR Browser (multiplatform) v0.7.0 (native)
+# Features — MJR Browser (multiplatform) v0.8.1 (native)
 
 Every feature below is implemented in the code. Anything not listed here is not in the app. Features marked **not ported yet** exist in the retired Flutter app (v0.3.0) but not in the native apps.
+
+v0.8.0 and v0.8.1 added no features — v0.8.0 renamed the app from Mister Download Manager to MJR Browser, v0.8.1 renamed the remaining `mdm` identifiers to `mjr` and the data files to `mjr-*.json`. All features below are v0.7.0 features, unchanged.
 
 ## Browser
 
@@ -40,7 +42,6 @@ Every feature below is implemented in the code. Anything not listed here is not 
 - Cloud: Dropbox, Google Drive, MediaFire, PixelDrain, GoFile.
 - Torrents: .torrent files + magnet links (DHT metadata on desktop via MonoTorrent; Android uses a hand-written client — magnets without trackers fail with a clear message, no DHT), peer download, pause/resume/stop.
 - Debrid: Real-Debrid, AllDebrid, Premiumize, TorBox, Mega-Debrid (keys in secure storage).
-- Archives: extract ZIP, TAR, TAR.GZ into a same-named subfolder (v0.6.0; hand-written TAR parser, zip-slip guard; TAR.BZ2 rejected with a clear message).
 - Queue: max 3 concurrent downloads, pause/resume (HTTP Range), persistence across restarts, per-job progress + speed, clear completed.
 - Downloads table (v0.5.0, paritas iOS v1.1.20; category filter added v0.6.0): filter Semua/Aktif/Antre/Jeda/Selesai/Gagal + category, search (title/URL/platform), sort Terbaru/Terlama/Nama A–Z/Terbesar; row (status icon, title + host•size, % + speed/status, progress bar); detail pane (desktop) or detail dialog (Android, tap a row); right-click / long-press menu (Pause, Resume, Retry, Open File, Show in Folder, Delete, "Ekstrak di sini" for archives); Pause All + Resume All. No "Verifying" status (Active = Downloading only); "Show in Folder" has no Android equivalent and is not shown there.
 - Multi-connection: 8–60 parallel connections per file (default 32), empty segments retried once, falls back to 1 connection when the server ignores Range.
@@ -63,7 +64,7 @@ Every feature below is implemented in the code. Anything not listed here is not 
 
 - OpenAI-compatible chat (bring your own key + base URL + model; model list from `/v1/models`).
 - Sessions saved locally; one image/file attachment per question (photos downscaled to JPEG ≤1600px, EXIF stripped when compression is on; small text files included as text). On desktop the native apps send image attachments as-is (no resize); Android resizes to ≤1600px JPEG q85.
-- Voice input (v0.6.0): desktop records the mic via ffmpeg (dshow on Windows, pulse then alsa on Linux) and transcribes via the same Whisper provider as chat — ffmpeg is not bundled, the UI refuses with an install message when it is missing; Android uses the system `SpeechRecognizer` (id-ID, needs microphone permission).
+- Voice input (v0.6.0): desktop records the mic via ffmpeg (dshow on Windows, pulse then alsa on Linux) and transcribes via the same Whisper provider as chat — ffmpeg is not bundled, the UI refuses with an install message when it is missing; Android uses the system `SpeechRecognizer` (id-ID, microphone permission requested at first use).
 - Markdown answers (v0.6.0): assistant replies render as Markdown (headings, bold/italic/code/links, code blocks, lists, quotes, rules) — WPF inlines on Windows, Pango markup on Linux, `Html.fromHtml` on Android.
 - Agent mode (v0.7.0, 26 tools — names aligned with iOS): toggle in the AI tab; the model may call tools for up to 5 rounds, each tool call asks the user first (Yes/No dialog). Tools: list_files, read_file, write_file, list_downloads, manage_download, add_download, list_tabs, open_url, get_page_text, fetch_url, app_info, close_tab, switch_tab, search_downloads, list_bookmarks, list_history, run_javascript, get_page_html, get_console_logs, get_network_requests, get_cookies, get_storage, get_page_info, list_api_requests, read_api_request, send_api_request. Cookie values are never sent to the model (names/domain/path/expiry only); API secrets are masked.
 - Video + ZIP attachments (v0.6.0): video gives 3 key frames (0/30/60s) + a transcript of the first 90 seconds via Whisper; ZIP gives the text of its entries (max 100 KB/file, 500 KB total). One attachment per message; the first video frame is sent as the image, the transcript always as text.
@@ -78,7 +79,7 @@ Every feature below is implemented in the code. Anything not listed here is not 
 - Remote Control LAN (v0.7.0): the file-sharing server also serves `/add?url=`, `/pause/<id>`, `/resume/<id>` (token or `Authorization: Bearer <token>`), so another device on the same WiFi can add and control downloads; dual-stack listener.
 - Proxy & DNS (v0.7.0): HTTP/SOCKS5 proxy for CEF (applies at CEF start — restart the app); custom DNS field is stored only, not applied yet.
 - DevTools (v0.7.0): custom MJR Browser DevTools (Console + REPL, inspect element, network, storage, page info) on all three platforms; plus the real Chromium DevTools on F12 / Ctrl+Shift+I (Windows/Linux only).
-- Backup & Restore (v0.7.0): one passphrase-encrypted `.tgz` (same format as iOS v1.1.22, cross-platform compatible) — manifest + encrypted vault (passwords, debrid keys, Terabox `ndus`, AI key, API secrets) + 8 JSON data files + Downloads files (except `*.part`); restore always asks for the passphrase and reopens the backed-up tabs.
+- Backup & Restore (v0.7.0): one passphrase-encrypted `.tgz` — manifest + encrypted vault (passwords, debrid keys, Terabox `ndus`, AI key, API secrets) + 8 JSON data files + Downloads files (except `*.part`); restore always asks for the passphrase and reopens the backed-up tabs. The format is compatible with the iOS app's v1.1.22 backup format; note the iOS app itself no longer ships Backup & Restore (removed in iOS v1.2.0). Old `.tgz` backups from v0.7.0/v0.8.0 still restore in v0.8.1, with `mdm-*.json` files inside migrated to `mjr-*.json`.
 - WiFi file sharing: serve the Downloads folder over LAN (QR + URL, per-start pairing token).
 - Save page offline: full page + resources as index.html + ZIP.
 - Userscript manager: toggle built-in scripts, import .js files.
