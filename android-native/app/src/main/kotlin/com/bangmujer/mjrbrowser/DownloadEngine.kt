@@ -10,7 +10,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Mesin unduh multi-koneksi (port Kotlin dari Mdm.Core DownloadEngine):
+ * Mesin unduh multi-koneksi (port Kotlin dari Mjr.Core DownloadEngine):
  * probe 1-byte Range dulu, lalu unduh paralel 8–60 koneksi (default 32),
  * tiap segmen ~1 MB, segmen kosong diulang sekali. Pause = batalkan +
  * simpan progres; lanjut = Range-append ke file parsial.

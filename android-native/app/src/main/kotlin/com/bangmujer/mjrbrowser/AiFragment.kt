@@ -28,7 +28,7 @@ class AiFragment : Fragment() {
     private val binding get() = _binding!!
     private val executor = Executors.newSingleThreadExecutor()
 
-    private lateinit var settings: MdmSettings
+    private lateinit var settings: MjrSettings
     private var sessions: MutableList<AiSession> = mutableListOf()
     private var current: AiSession? = null
     private var attachment: AiAttachment? = null
@@ -112,7 +112,7 @@ class AiFragment : Fragment() {
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
     ): View {
         _binding = FragmentAiBinding.inflate(inflater, container, false)
-        settings = MdmSettings(requireContext())
+        settings = MjrSettings(requireContext())
         sessions = AiSessionStore.load(requireContext())
         current = sessions.firstOrNull() ?: newSession(add = true)
         refreshSessionSpinner()
@@ -311,7 +311,7 @@ class AiFragment : Fragment() {
     private inner class AndroidAiToolContext : IAiToolContext {
         private val activity get() = requireActivity() as MainActivity
         private val manager get() = activity.downloadManager
-        private val settings get() = MdmSettings(requireContext())
+        private val settings get() = MjrSettings(requireContext())
         private fun browser() = activity.browserFragment()
 
         override val documentsDir get() = requireContext().filesDir
@@ -319,9 +319,9 @@ class AiFragment : Fragment() {
         override val version: String
             get() = try {
                 requireContext().packageManager
-                    .getPackageInfo(requireContext().packageName, 0).versionName ?: "0.8.0"
+                    .getPackageInfo(requireContext().packageName, 0).versionName ?: "0.8.1"
             } catch (_: Exception) {
-                "0.8.0"
+                "0.8.1"
             }
 
         override val downloads: List<AiDownloadInfo>
@@ -546,7 +546,7 @@ class AiFragment : Fragment() {
         val baseInput = EditText(ctx).apply { setText(settings.aiBaseUrl) }
         val keyLabel = TextView(ctx).apply { text = "Kunci API:" }
         val keyInput = EditText(ctx).apply {
-            setText(SecretStore.get("mdm_ai_key") ?: "")
+            setText(SecretStore.get("mjr_ai_key") ?: "")
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val modelLabel = TextView(ctx).apply { text = "Model (mis. gpt-4o-mini):" }
@@ -561,13 +561,13 @@ class AiFragment : Fragment() {
                 settings.aiBaseUrl = baseInput.text.toString().trim()
                 settings.aiModel = modelInput.text.toString().trim()
                 val key = keyInput.text.toString().trim()
-                if (key.isNotEmpty()) SecretStore.set("mdm_ai_key", key) else SecretStore.delete("mdm_ai_key")
+                if (key.isNotEmpty()) SecretStore.set("mjr_ai_key", key) else SecretStore.delete("mjr_ai_key")
                 Toast.makeText(ctx, "Pengaturan AI disimpan.", Toast.LENGTH_SHORT).show()
             }
             .setNeutralButton("Muat daftar model") { _, _ ->
                 settings.aiBaseUrl = baseInput.text.toString().trim()
                 val key = keyInput.text.toString().trim()
-                if (key.isNotEmpty()) SecretStore.set("mdm_ai_key", key)
+                if (key.isNotEmpty()) SecretStore.set("mjr_ai_key", key)
                 executor.execute {
                     val models = AiClient(ctx).listModels()
                     activity?.runOnUiThread {

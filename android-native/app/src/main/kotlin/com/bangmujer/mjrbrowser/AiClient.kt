@@ -157,12 +157,12 @@ data class AiSession(
 data class AiChatResult(val text: String, val promptTokens: Int?, val completionTokens: Int?)
 
 class AiClient(private val context: Context) {
-    private val settings = MdmSettings(context)
+    private val settings = MjrSettings(context)
     val configured: Boolean
-        get() = (SecretStore.get("mdm_ai_key") ?: "").isNotEmpty()
+        get() = (SecretStore.get("mjr_ai_key") ?: "").isNotEmpty()
 
     fun listModels(): List<String> {
-        val key = SecretStore.get("mdm_ai_key") ?: return emptyList()
+        val key = SecretStore.get("mjr_ai_key") ?: return emptyList()
         return try {
             val url = URL(settings.aiBaseUrl.trimEnd('/') + "/models")
             val conn = url.openConnection() as HttpURLConnection
@@ -183,7 +183,7 @@ class AiClient(private val context: Context) {
 
     /** Kirim riwayat + lampiran; kembalikan teks asisten + token. */
     fun chat(history: List<AiMessage>, attachment: AiAttachment? = null, systemPrompt: String? = null): AiChatResult {
-        val key = SecretStore.get("mdm_ai_key")
+        val key = SecretStore.get("mjr_ai_key")
             ?: throw IllegalStateException("Kunci API belum diisi. Buka tab AI → Pengaturan, lalu isi kunci API Anda.")
         val msgs = JSONArray()
         msgs.put(JSONObject().put("role", "system").put("content",
@@ -252,9 +252,19 @@ class AiClient(private val context: Context) {
 }
 
 object AiSessionStore {
-    private const val FILE = "mdm_ai_sessions.json"
+    private const val FILE = "mjr_ai_sessions.json"
+
+    /** Migrasi sekali jalan: file lama v0.8.0 mdm_ai_sessions.json → nama baru. */
+    private fun migrateLegacyFile(context: Context) {
+        val legacy = java.io.File(context.filesDir, "mdm_ai_sessions.json")
+        val target = java.io.File(context.filesDir, FILE)
+        if (!target.exists() && legacy.exists()) {
+            try { legacy.renameTo(target) } catch (_: Exception) { }
+        }
+    }
 
     fun load(context: Context): MutableList<AiSession> {
+        migrateLegacyFile(context)
         val f = java.io.File(context.filesDir, FILE)
         if (!f.exists()) return mutableListOf()
         return try {

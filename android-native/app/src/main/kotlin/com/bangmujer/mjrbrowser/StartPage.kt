@@ -13,7 +13,7 @@ import java.util.UUID
 /**
  * Halaman awal browser (port iOS StartPageView + SearchEngine +
  * ReadingListItem + browserHistory, v0.7.0 Batch A). Mirror dari
- * native/src/Mdm.Core/StartPage.cs — perilaku harus sama.
+ * native/src/Mjr.Core/StartPage.cs — perilaku harus sama.
  */
 object SearchEngine {
     val ALL = listOf("Google", "DuckDuckGo", "Bing", "Yahoo", "Ecosia", "Brave")
@@ -127,9 +127,19 @@ data class ReadingListItem(val id: String, val title: String, val url: String, v
 
 /** Daftar bacaan (port iOS DownloadStore.readingList): JSON di filesDir. */
 object ReadingListStore {
-    private const val FILE = "mdm-reading-list.json"
+    private const val FILE = "mjr-reading-list.json"
+
+    /** Migrasi sekali jalan: file lama v0.8.0 mdm-reading-list.json → nama baru. */
+    private fun migrateLegacyFile(context: Context) {
+        val legacy = java.io.File(context.filesDir, "mdm-reading-list.json")
+        val target = java.io.File(context.filesDir, FILE)
+        if (!target.exists() && legacy.exists()) {
+            try { legacy.renameTo(target) } catch (_: Exception) { }
+        }
+    }
 
     fun load(context: Context): MutableList<ReadingListItem> {
+        migrateLegacyFile(context)
         val f = java.io.File(context.filesDir, FILE)
         if (!f.exists()) return mutableListOf()
         return try {
@@ -199,9 +209,19 @@ data class BrowserHistoryEntry(val id: String, val title: String, val url: Strin
 /** Riwayat browser (port iOS DownloadStore.browserHistory): JSON di filesDir, maks 500. */
 object BrowserHistoryStore {
     const val MAX_ENTRIES = 500
-    private const val FILE = "mdm-browser-history.json"
+    private const val FILE = "mjr-browser-history.json"
+
+    /** Migrasi sekali jalan: file lama v0.8.0 mdm-browser-history.json → nama baru. */
+    private fun migrateLegacyFile(context: Context) {
+        val legacy = java.io.File(context.filesDir, "mdm-browser-history.json")
+        val target = java.io.File(context.filesDir, FILE)
+        if (!target.exists() && legacy.exists()) {
+            try { legacy.renameTo(target) } catch (_: Exception) { }
+        }
+    }
 
     fun load(context: Context): MutableList<BrowserHistoryEntry> {
+        migrateLegacyFile(context)
         val f = java.io.File(context.filesDir, FILE)
         if (!f.exists()) return mutableListOf()
         return try {

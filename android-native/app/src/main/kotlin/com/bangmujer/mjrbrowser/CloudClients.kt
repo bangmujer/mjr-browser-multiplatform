@@ -7,7 +7,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * Cloud file-host (port Kotlin dari Mdm.Core CloudClients): Dropbox
+ * Cloud file-host (port Kotlin dari Mjr.Core CloudClients): Dropbox
  * (ubah dl=0 jadi dl=1), Google Drive (export + token confirm),
  * MediaFire (cari tombol unduhan di halaman), PixelDrain (API info),
  * GoFile (token tamu + contents API).

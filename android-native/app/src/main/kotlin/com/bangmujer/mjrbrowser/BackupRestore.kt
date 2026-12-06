@@ -20,10 +20,11 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * Backup & restore tar.gz (Batch E v0.7.0 — port iOS BackupRestore.swift
- * v1.1.22). Format SAMA dengan C# (Mdm.Core/BackupRestore.cs) dan iOS:
+ * v1.1.22). Format SAMA dengan C# (Mjr.Core/BackupRestore.cs) dan iOS:
  * file .tgz yang isinya manifest.json + file JSON + vault.json +
- * Downloads/... — SELURUH file disegel passphrase (envelope "MDM1",
+ * Downloads/... — SELURUH file disegel passphrase (envelope "MJR1",
  * AES-GCM per chunk 1 MiB, kunci PBKDF2-HMAC-SHA256 100k putaran).
+ * Restore menerima juga envelope lama "MDM1" (backup v0.8.0 ke bawah).
  * File tanpa magic = .tgz polos lama, tetap bisa di-restore.
  *
  * Beda dari iOS: TIDAK ada remoteToken (token server FileSharing di sini
@@ -286,13 +287,16 @@ object BackupCrypto {
 
 /** Envelope luar: seluruh file backup terenkripsi (port iOS BackupEnvelope). */
 object BackupEnvelope {
-    val MAGIC = byteArrayOf(0x4D, 0x44, 0x4D, 0x31) // "MDM1"
+    val MAGIC = byteArrayOf(0x4D, 0x4A, 0x52, 0x31) // "MJR1"
+    /** Magic lama v0.8.0 ("MDM1") — backup lama tetap bisa di-restore. */
+    val LEGACY_MAGIC = byteArrayOf(0x4D, 0x44, 0x4D, 0x31) // "MDM1"
     const val CHUNK_PLAIN_SIZE = 1024 * 1024
 
     fun isEncrypted(file: File): Boolean {
         if (!file.exists() || file.length() < 4) return false
         return try {
-            FileInputStream(file).use { readExactly(it, 4).contentEquals(MAGIC) }
+            val head = FileInputStream(file).use { readExactly(it, 4) }
+            head.contentEquals(MAGIC) || head.contentEquals(LEGACY_MAGIC)
         } catch (e: Exception) {
             false
         }
@@ -345,7 +349,8 @@ object BackupEnvelope {
         FileInputStream(input).use { inp ->
             FileOutputStream(output).use { out ->
                 val head = readExactly(inp, 4)
-                if (!head.contentEquals(MAGIC)) throw BackupException("Bukan backup terenkripsi.")
+                if (!head.contentEquals(MAGIC) && !head.contentEquals(LEGACY_MAGIC))
+                    throw BackupException("Bukan backup terenkripsi.")
                 val salt = readExactly(inp, BackupCrypto.SALT_LENGTH)
                 if (salt.size != BackupCrypto.SALT_LENGTH) throw BackupException("Salt backup hilang.")
                 val key = BackupCrypto.deriveKey(passphrase, salt)
@@ -588,6 +593,10 @@ object BackupEngine {
         )
     }
 
+    /** Petakan nama file backup lama (mdm-*) ke nama baru (mjr-*). */
+    fun mapLegacyName(name: String): String =
+        if (name.startsWith("mdm-")) "mjr-" + name.removePrefix("mdm-") else name
+
     fun restoreBackup(inputFile: File, passphrase: String?, stagingDir: File): RestoreData {
         stagingDir.mkdirs()
         try {
@@ -627,7 +636,7 @@ object BackupEngine {
             }
             val jsonFiles = mutableMapOf<String, ByteArray>()
             for (name in manifest.files) {
-                all[name]?.let { jsonFiles[name] = it }
+                all[name]?.let { jsonFiles[mapLegacyName(name)] = it }
             }
             val downloadNames = all.keys
                 .filter { it.startsWith(DOWNLOADS_PREFIX) }
@@ -639,7 +648,10 @@ object BackupEngine {
                 dest.parentFile?.mkdirs()
                 dest.writeBytes(all[DOWNLOADS_PREFIX + relative] ?: continue)
             }
-            return RestoreData(manifest, jsonFiles, downloadNames, vault, stagingDir)
+            return RestoreData(
+                manifest.copy(files = manifest.files.map { mapLegacyName(it) }),
+                jsonFiles, downloadNames, vault, stagingDir
+            )
         } catch (e: Exception) {
             try {
                 stagingDir.deleteRecursively()

@@ -201,11 +201,11 @@ object ForensicStore {
         if (event.kind == "breakpoint") onBreakpoint?.invoke(scope, event)
     }
 
-    /** true hanya bila JSON valid + mdmForensic == true (sama seperti C#). */
+    /** true hanya bila JSON valid + mjrForensic == true (sama seperti C#). */
     fun recordFromJson(raw: String, scope: String = ""): Boolean {
         return try {
             val obj = JSONObject(raw)
-            if (!obj.optBoolean("mdmForensic", false)) return false
+            if (!obj.optBoolean("mjrForensic", false)) return false
             val ev = ForensicEvent.fromJson(obj) ?: return false
             record(ev, scope)
             true
@@ -272,7 +272,7 @@ object ForensicStore {
         }
         val log = JSONObject()
         log.put("version", "1.2")
-        log.put("creator", JSONObject().put("name", "MJRBrowser").put("version", "0.8.0"))
+        log.put("creator", JSONObject().put("name", "MJRBrowser").put("version", "0.8.1"))
         log.put("entries", entries)
         return JSONObject().put("log", log)
     }

@@ -97,9 +97,9 @@ class BrowserFragment : Fragment() {
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.mediaPlaybackRequiresUserGesture = false
-        // Bridge JS → Kotlin (MdmLog/MdmMedia/MdmShare) + skrip bersama MDM.
-        // MdmLog: pertama forensik (rekaman jaringan dll.), sisanya log biasa.
-        MdmJsBridge.attach(
+        // Bridge JS → Kotlin (MjrLog/MjrMedia/MjrShare) + skrip bersama MJR.
+        // MjrLog: pertama forensik (rekaman jaringan dll.), sisanya log biasa.
+        MjrJsBridge.attach(
             webView,
             onLog = { msg -> ForensicStore.recordFromJson(msg, activeTabId()) },
             onMedia = { json ->
@@ -115,7 +115,7 @@ class BrowserFragment : Fragment() {
         )
         val userscripts = UserscriptManager(requireContext())
         userscripts.load()
-        val injectionScript = MdmJsBridge.buildInjectionScript(
+        val injectionScript = MjrJsBridge.buildInjectionScript(
             requireContext(),
             enabledFiles = userscripts.enabledBuiltinFiles(),
             customScripts = userscripts.enabledCustomSources()
@@ -153,9 +153,9 @@ class BrowserFragment : Fragment() {
                 // v0.7.0 Batch D: push aturan intercept ke halaman.
                 evalPageJsAsync(interceptRules.buildPushScript())
                 // Konteks JS dibuat ulang tiap navigasi — injeksikan lagi.
-                // Skrip menjaga diri dengan flag window.__mdm* per halaman.
+                // Skrip menjaga diri dengan flag window.__mjr* per halaman.
                 try {
-                    MdmJsBridge.inject(view, injectionScript)
+                    MjrJsBridge.inject(view, injectionScript)
                 } catch (_: Exception) {
                     // shared-js tidak ikut ter-copy: halaman tetap tampil.
                 }
@@ -591,7 +591,7 @@ class BrowserFragment : Fragment() {
     // --- Grup tab (v0.6.0, port iOS) ---
 
     private fun loadTabGroups(): List<TabGroup> {
-        val settings = MdmSettings(requireContext())
+        val settings = MjrSettings(requireContext())
         return try {
             val arr = org.json.JSONArray(settings.tabGroupsJson)
             (0 until arr.length()).map { i ->
@@ -610,7 +610,7 @@ class BrowserFragment : Fragment() {
                 put("id", g.id); put("name", g.name); put("color", g.color)
             })
         }
-        MdmSettings(requireContext()).tabGroupsJson = arr.toString()
+        MjrSettings(requireContext()).tabGroupsJson = arr.toString()
     }
 
     private fun showMoveToGroupDialog(tab: BrowserTab) {
@@ -730,7 +730,7 @@ class BrowserFragment : Fragment() {
             return
         }
         val ctx = requireContext()
-        val settings = MdmSettings(ctx)
+        val settings = MjrSettings(ctx)
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 32, 48, 32)
@@ -782,7 +782,7 @@ class BrowserFragment : Fragment() {
             val applied = evalPageJs(PageTranslate.applyScript(translated)).toIntOrNull() ?: 0
             if (applied <= 0) return "Halaman berubah saat menerjemahkan, coba lagi."
             val lang = PageTranslate.languages.firstOrNull { it.code == target }
-            MdmSettings(requireContext()).translateTargetLang = target
+            MjrSettings(requireContext()).translateTargetLang = target
             "Diterjemahkan ke ${lang?.name ?: target} ($applied teks)."
         } catch (e: PageTranslate.TranslateException) {
             e.message ?: "Gagal menerjemahkan."
@@ -806,7 +806,7 @@ class BrowserFragment : Fragment() {
 
     private fun loadSiteSettings(): Map<String, SiteSetting> {
         return try {
-            val obj = org.json.JSONObject(MdmSettings(requireContext()).siteSettingsJson)
+            val obj = org.json.JSONObject(MjrSettings(requireContext()).siteSettingsJson)
             val out = mutableMapOf<String, SiteSetting>()
             val keys = obj.keys()
             while (keys.hasNext()) {
@@ -835,7 +835,7 @@ class BrowserFragment : Fragment() {
                 put("js", s.javaScriptEnabled)
             })
         }
-        MdmSettings(requireContext()).siteSettingsJson = obj.toString()
+        MjrSettings(requireContext()).siteSettingsJson = obj.toString()
     }
 
     private fun applySiteSettingsFor(url: String) {
@@ -896,11 +896,11 @@ class BrowserFragment : Fragment() {
         }
         val zoomLabel = TextView(ctx).apply { setPadding(16, 0, 16, 0) }
         fun refreshZoomLabel() {
-            val scale = SiteZoom.zoomScaleFor(host, SiteZoom.mapFromJson(MdmSettings(requireContext()).siteZoomJson))
+            val scale = SiteZoom.zoomScaleFor(host, SiteZoom.mapFromJson(MjrSettings(requireContext()).siteZoomJson))
             zoomLabel.text = "${(scale * 100).toInt()}%"
         }
         fun setZoom(scale: Double) {
-            val s = MdmSettings(requireContext())
+            val s = MjrSettings(requireContext())
             val map = SiteZoom.mapFromJson(s.siteZoomJson)
             val clean = SiteZoom.cleanHost(host)
             if (scale == 1.0) map.remove(clean) else map[clean] = scale
@@ -911,7 +911,7 @@ class BrowserFragment : Fragment() {
         zoomRow.addView(Button(ctx).apply {
             text = "−"
             setOnClickListener {
-                val cur = SiteZoom.zoomScaleFor(host, SiteZoom.mapFromJson(MdmSettings(requireContext()).siteZoomJson))
+                val cur = SiteZoom.zoomScaleFor(host, SiteZoom.mapFromJson(MjrSettings(requireContext()).siteZoomJson))
                 setZoom(SiteZoom.adjust(cur, -SiteZoom.STEP))
             }
         })
@@ -919,7 +919,7 @@ class BrowserFragment : Fragment() {
         zoomRow.addView(Button(ctx).apply {
             text = "+"
             setOnClickListener {
-                val cur = SiteZoom.zoomScaleFor(host, SiteZoom.mapFromJson(MdmSettings(requireContext()).siteZoomJson))
+                val cur = SiteZoom.zoomScaleFor(host, SiteZoom.mapFromJson(MjrSettings(requireContext()).siteZoomJson))
                 setZoom(SiteZoom.adjust(cur, SiteZoom.STEP))
             }
         })
@@ -1018,7 +1018,7 @@ class BrowserFragment : Fragment() {
     private fun navigate() {
         val text = binding.addressBar.text.toString().trim()
         if (text.isEmpty()) return
-        val settings = MdmSettings(requireContext())
+        val settings = MjrSettings(requireContext())
         val url = SearchEngine.resolveAddressInput(text, settings.searchEngine) ?: return
         activeTab?.let { it.isStartPage = false }
         showStartPage(false)
@@ -1030,7 +1030,7 @@ class BrowserFragment : Fragment() {
     /** Terapkan zoom per situs + perbaikan viewport pinch-zoom (port iOS applyZoom). */
     private fun applyZoomFor(url: String) {
         val host = SiteSettingsStore.hostOf(url) ?: return
-        val settings = MdmSettings(requireContext())
+        val settings = MjrSettings(requireContext())
         val map = SiteZoom.mapFromJson(settings.siteZoomJson)
         val scale = SiteZoom.zoomScaleFor(host, map)
         binding.webView.evaluateJavascript(SiteZoom.applyZoomScript(scale), null)
@@ -1043,7 +1043,7 @@ class BrowserFragment : Fragment() {
 
     private fun loadBookmarks(): MutableList<Bookmark> {
         return try {
-            val arr = org.json.JSONArray(MdmSettings(requireContext()).bookmarksJson)
+            val arr = org.json.JSONArray(MjrSettings(requireContext()).bookmarksJson)
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 Bookmark(o.optString("id"), o.optString("title", ""), o.optString("url", ""))
@@ -1060,7 +1060,7 @@ class BrowserFragment : Fragment() {
                 put("id", m.id); put("title", m.title); put("url", m.url)
             })
         }
-        MdmSettings(requireContext()).bookmarksJson = arr.toString()
+        MjrSettings(requireContext()).bookmarksJson = arr.toString()
     }
 
     private fun addBookmark() {
@@ -1173,7 +1173,7 @@ class BrowserFragment : Fragment() {
         val ctx = requireContext()
         val content = binding.startPageContent
         content.removeAllViews()
-        val settings = MdmSettings(ctx)
+        val settings = MjrSettings(ctx)
         val history = BrowserHistoryStore.load(ctx)
         val reading = ReadingListStore.load(ctx)
 
@@ -1195,7 +1195,7 @@ class BrowserFragment : Fragment() {
             setSelection(maxOf(0, SearchEngine.ALL.indexOf(settings.searchEngine)))
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                    val s = MdmSettings(ctx)
+                    val s = MjrSettings(ctx)
                     s.searchEngine = SearchEngine.ALL[pos]
                     searchInput.hint = "Cari dengan ${s.searchEngine}…"
                 }
@@ -1243,13 +1243,13 @@ class BrowserFragment : Fragment() {
     }
 
     private fun startPageSearch(query: String) {
-        val url = SearchEngine.resolveAddressInput(query, MdmSettings(requireContext()).searchEngine) ?: return
+        val url = SearchEngine.resolveAddressInput(query, MjrSettings(requireContext()).searchEngine) ?: return
         activeTab?.let { it.isStartPage = false }
         showStartPage(false)
         binding.webView.loadUrl(url)
     }
 
-    private fun buildFavoritesSection(content: LinearLayout, settings: MdmSettings) {
+    private fun buildFavoritesSection(content: LinearLayout, settings: MjrSettings) {
         val ctx = requireContext()
         val header = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         header.addView(sectionTitle("Situs Favorit"))
@@ -1317,7 +1317,7 @@ class BrowserFragment : Fragment() {
         }
     }
 
-    private fun buildPrivacySection(content: LinearLayout, settings: MdmSettings, history: List<BrowserHistoryEntry>) {
+    private fun buildPrivacySection(content: LinearLayout, settings: MjrSettings, history: List<BrowserHistoryEntry>) {
         val hosts = StartPageData.distinctHostsLast7Days(history)
         // AdBlock: status dari userscript bawaan adblock.js (cosmetic hiding).
         val on = UserscriptManager(requireContext()).let {

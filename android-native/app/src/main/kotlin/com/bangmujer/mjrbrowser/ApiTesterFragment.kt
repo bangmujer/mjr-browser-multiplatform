@@ -19,7 +19,7 @@ import java.util.concurrent.Executors
  * API Tester (port iOS ApiTesterView, Batch C): daftar request tersimpan
  * + editor (method, URL, query, header, auth, body, cookie) + kirim +
  * respons. Password/token/kunci API disimpan di SecretStore (via
- * ApiTesterStore), tidak pernah ditulis ke mdm-api-requests.json.
+ * ApiTesterStore), tidak pernah ditulis ke mjr-api-requests.json.
  */
 class ApiTesterFragment : Fragment() {
     private var _binding: FragmentApitesterBinding? = null
@@ -40,7 +40,7 @@ class ApiTesterFragment : Fragment() {
         store = ApiTesterStore(requireContext().filesDir)
         // Proxy dari pengaturan (Batch C): ApiTester memakai proxy HTTP/SOCKS
         // yang disimpan; WebView sendiri tidak bisa proxy per aplikasi.
-        val proxySettings = MdmSettings(requireContext())
+        val proxySettings = MjrSettings(requireContext())
         ApiTesterSender.proxy = if (proxySettings.proxyEnabled && proxySettings.proxyHost.isNotBlank()) {
             ApiProxy(proxySettings.proxyHost.trim(), proxySettings.proxyPort, proxySettings.proxyType == "SOCKS5")
         } else null

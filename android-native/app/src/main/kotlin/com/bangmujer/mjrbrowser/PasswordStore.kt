@@ -35,7 +35,7 @@ data class PasswordEntry(
 }
 
 object PasswordStore {
-    private const val KEY = "mdm_passwords_v1"
+    private const val KEY = "mjr_passwords_v1"
 
     fun load(): MutableList<PasswordEntry> {
         val raw = SecretStore.get(KEY) ?: return mutableListOf()

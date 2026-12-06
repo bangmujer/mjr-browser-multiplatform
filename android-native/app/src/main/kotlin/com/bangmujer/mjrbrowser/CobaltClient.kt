@@ -7,7 +7,7 @@ import java.net.URL
 data class CobaltResult(val filename: String, val url: String)
 
 /**
- * Cobalt (port Kotlin dari Mdm.Core CobaltClient): extractor generik
+ * Cobalt (port Kotlin dari Mjr.Core CobaltClient): extractor generik
  * untuk host sosial/video lewat API Cobalt terbuka. Satu POST
  * mengembalikan link media langsung (atau daftar picker).
  */

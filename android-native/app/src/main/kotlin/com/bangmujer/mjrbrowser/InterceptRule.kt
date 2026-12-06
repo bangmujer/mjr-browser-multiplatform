@@ -79,16 +79,26 @@ data class InterceptRule(
 
 /**
  * Store aturan intercept (port iOS loadInterceptRules/saveInterceptRules):
- * file mdm-intercept-rules.json di filesDir. Aturan di-push ke halaman
+ * file mjr-intercept-rules.json di filesDir. Aturan di-push ke halaman
  * aktif lewat buildPushScript() setelah tiap navigasi.
  */
 class InterceptRuleStore(private val filesDir: File) {
     val rules = mutableListOf<InterceptRule>()
     var enabled: Boolean = true
 
-    private fun file() = File(filesDir, "mdm-intercept-rules.json")
+    private fun file() = File(filesDir, "mjr-intercept-rules.json")
+
+    /** Migrasi sekali jalan: file lama v0.8.0 mdm-intercept-rules.json → nama baru. */
+    private fun migrateLegacyFile() {
+        val legacy = File(filesDir, "mdm-intercept-rules.json")
+        val target = file()
+        if (!target.exists() && legacy.exists()) {
+            try { legacy.renameTo(target) } catch (_: Exception) { }
+        }
+    }
 
     fun load() {
+        migrateLegacyFile()
         rules.clear()
         try {
             val f = file()
@@ -113,7 +123,7 @@ class InterceptRuleStore(private val filesDir: File) {
     fun buildPushScript(): String {
         val arr = JSONArray()
         for (r in rules) arr.put(r.toJsObject())
-        return "window.__mdmInterceptRules = $arr; window.__mdmInterceptOn = ${if (enabled) "true" else "false"};"
+        return "window.__mjrInterceptRules = $arr; window.__mjrInterceptOn = ${if (enabled) "true" else "false"};"
     }
 
     companion object {
@@ -131,7 +141,7 @@ class InterceptRuleStore(private val filesDir: File) {
                 args.put(o)
             }
             args.put(if (newBody == null) JSONObject.NULL else newBody)
-            return "if (window.__mdmBreakpointResolve) window.__mdmBreakpointResolve.apply(null, $args);"
+            return "if (window.__mjrBreakpointResolve) window.__mjrBreakpointResolve.apply(null, $args);"
         }
     }
 }

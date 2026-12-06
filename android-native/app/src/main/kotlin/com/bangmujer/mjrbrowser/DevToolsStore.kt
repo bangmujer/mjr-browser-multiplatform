@@ -38,7 +38,7 @@ data class DevStorageDump(val cookie: String, val local: Map<String, String>, va
 /**
  * Store DevTools per tab (port iOS BrowserSession console/network/
  * inspectedElement, Batch C): menerima pesan JSON dari devtools-bridge.js
- * lewat channel MdmDevTools. Console dialirkan ke DevToolsLog (dipakai
+ * lewat channel MjrDevTools. Console dialirkan ke DevToolsLog (dipakai
  * juga alat agen get_console_logs); network disimpan di sini (cap 100/tab).
  */
 object DevToolsStore {

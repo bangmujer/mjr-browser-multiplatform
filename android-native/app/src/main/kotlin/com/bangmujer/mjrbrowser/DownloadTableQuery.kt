@@ -7,7 +7,7 @@ enum class DownloadSort { NEWEST, OLDEST, NAME, LARGEST }
  * Filter + cari + sortir tabel Unduhan (paritas iOS v1.1.20 MacDownloadsView):
  * filter Semua/Aktif/Antre/Jeda/Selesai/Gagal, cari di nama/URL/platform,
  * sortir Terbaru/Terlama/Nama A-Z/Terbesar. Murni fungsi — dipakai
- * DownloadsFragment; C# punya padanannya di Mdm.Core DownloadTableQuery.
+ * DownloadsFragment; C# punya padanannya di Mjr.Core DownloadTableQuery.
  */
 object DownloadTableQuery {
 

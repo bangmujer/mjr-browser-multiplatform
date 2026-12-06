@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 enum class DownloadStatus { QUEUED, DOWNLOADING, PAUSED, COMPLETED, FAILED }
 
-/** Satu pekerjaan unduhan (port Kotlin dari Mdm.Core DownloadManager). JSON-nya kompatibel dengan antrean Flutter/C#. */
+/** Satu pekerjaan unduhan (port Kotlin dari Mjr.Core DownloadManager). JSON-nya kompatibel dengan antrean Flutter/C#. */
 data class DownloadJob(
     val id: String = System.currentTimeMillis().toString(),
     var title: String = "file",
@@ -107,7 +107,7 @@ data class DownloadJob(
     }
 }
 
-/** Satu entri riwayat unduhan (port Kotlin dari Mdm.Core HistoryItem). */
+/** Satu entri riwayat unduhan (port Kotlin dari Mjr.Core HistoryItem). */
 data class HistoryItem(
     val title: String,
     val url: String,
@@ -242,9 +242,18 @@ class DownloadManager(private val context: Context) {
             return dir
         }
 
-    private val queueFile: File get() = File(context.filesDir, "mdm_download_queue.json")
+    private val queueFile: File get() = File(context.filesDir, "mjr_download_queue.json")
+
+    /** Migrasi sekali jalan: antrean lama v0.8.0 mdm_download_queue.json → nama baru. */
+    private fun migrateLegacyQueueFile() {
+        val legacy = File(context.filesDir, "mdm_download_queue.json")
+        if (!queueFile.exists() && legacy.exists()) {
+            try { legacy.renameTo(queueFile) } catch (_: Exception) { }
+        }
+    }
 
     fun load() {
+        migrateLegacyQueueFile()
         try {
             val f = queueFile
             if (!f.exists()) return

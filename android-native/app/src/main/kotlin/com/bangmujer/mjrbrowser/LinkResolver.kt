@@ -53,7 +53,7 @@ data class ResolveResult(
 )
 
 /**
- * Deteksi platform + resolver link (port Kotlin dari Mdm.Core LinkResolver):
+ * Deteksi platform + resolver link (port Kotlin dari Mjr.Core LinkResolver):
  * short link diikuti dulu (maks 12 hop), lalu didispatch ke klien platform
  * yang cocok (YouTube / MEGA / Terabox / Cobalt / cloud). Terabox tanpa
  * cookie ndus mengembalikan needsTeraboxLogin (bukan gagal diam-diam).

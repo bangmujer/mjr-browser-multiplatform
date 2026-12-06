@@ -9,7 +9,7 @@ import java.net.URLEncoder
 data class TeraboxFile(val name: String, val size: Long, val fsId: Long, val isDir: Boolean)
 
 /**
- * Terabox (port Kotlin dari Mdm.Core TeraboxClient): butuh cookie login
+ * Terabox (port Kotlin dari Mjr.Core TeraboxClient): butuh cookie login
  * `ndus` (diisi pengguna di Pengaturan; tanpa login, daftar file ditolak).
  * Alur: halaman WAP (jsToken + cookie sesi) → shorturlinfo →
  * share/download → dlink → HEAD (Location = link final).

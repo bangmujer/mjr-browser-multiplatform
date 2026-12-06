@@ -19,7 +19,7 @@ enum class DebridService {
 }
 
 /**
- * Debrid (port Kotlin dari Mdm.Core DebridClient): unrestrict lewat API
+ * Debrid (port Kotlin dari Mjr.Core DebridClient): unrestrict lewat API
  * resmi tiap layanan, memakai API key milik pengguna (disimpan di secure
  * storage, tidak dikirim ke mana pun selain API layanan itu sendiri).
  */
@@ -43,7 +43,7 @@ class DebridClient(private val apiKey: String) {
                 bearer = key
             }
             DebridService.ALL_DEBRID -> {
-                url = "https://api.alldebrid.com/v4/link/unlock?agent=mdm-multiplatform" +
+                url = "https://api.alldebrid.com/v4/link/unlock?agent=mjr-browser" +
                     "&apikey=${URLEncoder.encode(key, "UTF-8")}&link=${URLEncoder.encode(link, "UTF-8")}"
             }
             DebridService.PREMIUMIZE -> {

@@ -23,7 +23,7 @@ import java.util.concurrent.Executors
 /**
  * Backup & Restore (Batch E v0.7.0, port iOS BackupRestoreView):
  * satu file .tgz berisi semua data app + file unduhan — SELURUH file
- * disegel passphrase (envelope "MDM1", AES-GCM per chunk 1 MiB,
+ * disegel passphrase (envelope "MJR1", AES-GCM per chunk 1 MiB,
  * PBKDF2 100k putaran). Restore SELALU minta passphrase untuk backup
  * terenkripsi; .tgz polos lama tetap bisa di-restore.
  *
@@ -46,7 +46,7 @@ class BackupRestoreFragment : Fragment() {
                 ctx.contentResolver.openInputStream(uri)?.use { inp ->
                     tmp.outputStream().use { out -> inp.copyTo(out) }
                 } ?: throw BackupException("Tidak bisa membaca file backup.")
-                val staging = File(ctx.cacheDir, "mdm-restore-" + System.currentTimeMillis())
+                val staging = File(ctx.cacheDir, "mjr-restore-" + System.currentTimeMillis())
                 val pass = passInput.text.toString()
                 val data = BackupEngine.restoreBackup(tmp, pass.ifEmpty { null }, staging)
                 val activity = requireActivity() as MainActivity
@@ -128,9 +128,9 @@ class BackupRestoreFragment : Fragment() {
         executor.execute {
             try {
                 val version = try {
-                    ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0.8.0"
+                    ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0.8.1"
                 } catch (e: Exception) {
-                    "0.8.0"
+                    "0.8.1"
                 }
                 val tabs = activity.browserFragment()?.backupTabs() ?: emptyList()
                 val input = AndroidBackup.collect(
@@ -140,7 +140,7 @@ class BackupRestoreFragment : Fragment() {
                 val fileName = "MJRBrowser-Backup-" +
                     SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".tgz"
                 val outFile = File(activity.downloadManager.downloadDir, fileName)
-                val workDir = File(ctx.cacheDir, "mdm-backup-" + System.currentTimeMillis())
+                val workDir = File(ctx.cacheDir, "mjr-backup-" + System.currentTimeMillis())
                 val summary = BackupEngine.createBackup(input, outFile, workDir)
                 workDir.deleteRecursively()
                 requireActivity().runOnUiThread {

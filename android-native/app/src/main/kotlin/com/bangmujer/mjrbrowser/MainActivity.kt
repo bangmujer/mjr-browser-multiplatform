@@ -29,7 +29,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         SecretStore.init(applicationContext)
-        downloadManager.connections = MdmSettings(applicationContext).connections
+        downloadManager.connections = MjrSettings(applicationContext).connections
         downloadManager.load()
         showTab(R.id.nav_browser)
         binding.bottomNav.setOnItemSelectedListener { item ->

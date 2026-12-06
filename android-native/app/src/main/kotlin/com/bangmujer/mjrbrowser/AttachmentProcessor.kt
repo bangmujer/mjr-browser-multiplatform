@@ -70,7 +70,7 @@ object AttachmentProcessor {
 
     /** Siapkan ZIP: ekstrak teks dari entri teks (maks 100 KB/file, 500 KB total). */
     fun prepareZip(path: String): PreparedAttachment {
-        val tmp = File.createTempFile("mdm-zip-", "").also { it.delete(); it.mkdirs() }
+        val tmp = File.createTempFile("mjr-zip-", "").also { it.delete(); it.mkdirs() }
         return try {
             val files = ArchiveExtractor.extract(path, tmp.path)
             val sb = StringBuilder()

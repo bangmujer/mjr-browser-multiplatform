@@ -15,7 +15,7 @@ import androidx.fragment.app.Fragment
 
 /**
  * Editor aturan intercept / breakpoint (Batch D v0.7.0).
- * Aturan disimpan ke mdm-intercept-rules.json dan di-push ke halaman
+ * Aturan disimpan ke mjr-intercept-rules.json dan di-push ke halaman
  * aktif lewat InterceptRuleStore.buildPushScript().
  */
 class InterceptRulesFragment : Fragment() {

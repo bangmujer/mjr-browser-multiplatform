@@ -9,7 +9,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-/** Tab untuk mdm-browser-tabs.json (bukan tab incognito / halaman awal). */
+/** Tab untuk mjr-browser-tabs.json (bukan tab incognito / halaman awal). */
 data class BackupTab(val id: String, val title: String, val url: String, val groupId: String?)
 
 data class RestoreApplySummary(
@@ -24,9 +24,9 @@ data class RestoreApplySummary(
 /**
  * Kolektor + penerap backup untuk Android.
  * Nama di dalam tar sama dengan desktop/iOS; pemetaan ke penyimpanan lokal:
- * mdm-browser-settings.json → SharedPreferences "mdm_settings" (lewat
- * MdmSettings.toJson/applyJson; rahasia dibersihkan, masuk vault),
- * mdm-ai-chats.json → filesDir/mdm_ai_sessions.json, sisanya verbatim ke
+ * mjr-browser-settings.json → SharedPreferences "mjr_settings" (lewat
+ * MjrSettings.toJson/applyJson; rahasia dibersihkan, masuk vault),
+ * mjr-ai-chats.json → filesDir/mjr_ai_sessions.json, sisanya verbatim ke
  * filesDir. Unduhan yang belum selesai (.part) dan antrean unduhan TIDAK
  * ikut di-backup.
  */
@@ -63,7 +63,7 @@ object AndroidBackup {
         passphrase: String,
         appVersion: String
     ): BackupInput {
-        val settings = MdmSettings(context)
+        val settings = MjrSettings(context)
         val vaultPasswords = mutableListOf<VaultLogin>()
         for (e in PasswordStore.load()) {
             if (e.password.isNotEmpty()) vaultPasswords.add(VaultLogin(e.id, e.password))
@@ -86,11 +86,11 @@ object AndroidBackup {
             vaultPasswords,
             debrid,
             settings.teraboxNdus?.ifEmpty { null },
-            SecretStore.get("mdm_ai_key")?.ifEmpty { null },
+            SecretStore.get("mjr_ai_key")?.ifEmpty { null },
             apiSecrets
         )
 
-        // mdm-browser-settings.json: settings yang SAMA, tapi rahasia
+        // mjr-browser-settings.json: settings yang SAMA, tapi rahasia
         // dibersihkan — rahasia pindah ke vault, bukan ke file JSON.
         val settingsJson = settings.toJson()
         settingsJson.remove("teraboxNdus")
@@ -104,25 +104,25 @@ object AndroidBackup {
             .put("platform", "android")
 
         val jsonFiles = mutableMapOf<String, ByteArray>()
-        jsonFiles["mdm-state.json"] = state.toString().toByteArray(Charsets.UTF_8)
-        jsonFiles["mdm-browser-settings.json"] = settingsJson.toString().toByteArray(Charsets.UTF_8)
+        jsonFiles["mjr-state.json"] = state.toString().toByteArray(Charsets.UTF_8)
+        jsonFiles["mjr-browser-settings.json"] = settingsJson.toString().toByteArray(Charsets.UTF_8)
         val tabsJson = JSONArray()
         for (t in tabs) {
             val o = JSONObject().put("id", t.id).put("title", t.title).put("url", t.url)
             if (t.groupId != null) o.put("groupId", t.groupId)
             tabsJson.put(o)
         }
-        jsonFiles["mdm-browser-tabs.json"] = tabsJson.toString().toByteArray(Charsets.UTF_8)
+        jsonFiles["mjr-browser-tabs.json"] = tabsJson.toString().toByteArray(Charsets.UTF_8)
         val loginsJson = JSONArray()
         for (e in PasswordStore.load()) {
             loginsJson.put(JSONObject().put("id", e.id).put("site", e.site).put("username", e.username))
         }
-        jsonFiles["mdm-logins.json"] = loginsJson.toString().toByteArray(Charsets.UTF_8)
-        addFileIfExists(jsonFiles, "mdm-browser-history.json", File(context.filesDir, "mdm-browser-history.json"))
-        addFileIfExists(jsonFiles, "mdm-reading-list.json", File(context.filesDir, "mdm-reading-list.json"))
-        addFileIfExists(jsonFiles, "mdm-ai-chats.json", File(context.filesDir, "mdm_ai_sessions.json"))
-        addFileIfExists(jsonFiles, "mdm-api-requests.json", File(context.filesDir, "mdm-api-requests.json"))
-        addFileIfExists(jsonFiles, "mdm-intercept-rules.json", File(context.filesDir, "mdm-intercept-rules.json"))
+        jsonFiles["mjr-logins.json"] = loginsJson.toString().toByteArray(Charsets.UTF_8)
+        addFileIfExists(jsonFiles, "mjr-browser-history.json", File(context.filesDir, "mjr-browser-history.json"), File(context.filesDir, "mdm-browser-history.json"))
+        addFileIfExists(jsonFiles, "mjr-reading-list.json", File(context.filesDir, "mjr-reading-list.json"), File(context.filesDir, "mdm-reading-list.json"))
+        addFileIfExists(jsonFiles, "mjr-ai-chats.json", File(context.filesDir, "mjr_ai_sessions.json"), File(context.filesDir, "mdm_ai_sessions.json"))
+        addFileIfExists(jsonFiles, "mjr-api-requests.json", File(context.filesDir, "mjr-api-requests.json"), File(context.filesDir, "mdm-api-requests.json"))
+        addFileIfExists(jsonFiles, "mjr-intercept-rules.json", File(context.filesDir, "mjr-intercept-rules.json"), File(context.filesDir, "mdm-intercept-rules.json"))
 
         val downloads = mutableListOf<Pair<String, File>>()
         if (includeFiles && downloadDir.isDirectory) {
@@ -135,39 +135,49 @@ object AndroidBackup {
         return BackupInput(appVersion, "android", includeFiles, passphrase, jsonFiles, downloads, vault)
     }
 
-    private fun addFileIfExists(jsonFiles: MutableMap<String, ByteArray>, name: String, file: File) {
-        if (file.isFile) jsonFiles[name] = file.readBytes()
+    private fun addFileIfExists(
+        jsonFiles: MutableMap<String, ByteArray>,
+        name: String,
+        file: File,
+        legacyFile: File? = null
+    ) {
+        if (file.isFile) {
+            jsonFiles[name] = file.readBytes()
+            return
+        }
+        // Data lama v0.8.0 (nama mdm-*) — dibaca bila nama baru belum ada.
+        if (legacyFile != null && legacyFile.isFile) jsonFiles[name] = legacyFile.readBytes()
     }
 
     /** Terapkan hasil restore ke filesDir + SharedPreferences + SecretStore. */
     fun apply(context: Context, data: RestoreData, downloadDir: File): RestoreApplySummary {
         val summary = RestoreApplySummary(hadVault = data.manifest.hasVault)
-        val settings = MdmSettings(context)
+        val settings = MjrSettings(context)
         for ((name, bytes) in data.jsonFiles) {
             when (name) {
-                "mdm-state.json" -> {
+                "mjr-state.json" -> {
                     // Info saja, tidak diterapkan.
                 }
-                "mdm-browser-settings.json" -> {
+                "mjr-browser-settings.json" -> {
                     try {
                         settings.applyJson(JSONObject(String(bytes, Charsets.UTF_8)))
                         summary.jsonRestored++
                     } catch (e: Exception) {
                     }
                 }
-                "mdm-browser-history.json",
-                "mdm-reading-list.json",
-                "mdm-ai-chats.json",
-                "mdm-api-requests.json",
-                "mdm-intercept-rules.json" -> {
-                    val destName = if (name == "mdm-ai-chats.json") "mdm_ai_sessions.json" else name
+                "mjr-browser-history.json",
+                "mjr-reading-list.json",
+                "mjr-ai-chats.json",
+                "mjr-api-requests.json",
+                "mjr-intercept-rules.json" -> {
+                    val destName = if (name == "mjr-ai-chats.json") "mjr_ai_sessions.json" else name
                     try {
                         File(context.filesDir, destName).writeBytes(bytes)
                         summary.jsonRestored++
                     } catch (e: Exception) {
                     }
                 }
-                "mdm-browser-tabs.json" -> {
+                "mjr-browser-tabs.json" -> {
                     try {
                         val arr = JSONArray(String(bytes, Charsets.UTF_8))
                         for (i in 0 until arr.length()) {
@@ -187,7 +197,7 @@ object AndroidBackup {
                     } catch (e: Exception) {
                     }
                 }
-                "mdm-logins.json" -> {
+                "mjr-logins.json" -> {
                     applyLogins(bytes, data.vault, summary)
                     summary.jsonRestored++
                 }
@@ -206,7 +216,7 @@ object AndroidBackup {
                 }
             }
             if (!vault.aiKey.isNullOrEmpty()) {
-                SecretStore.set("mdm_ai_key", vault.aiKey)
+                SecretStore.set("mjr_ai_key", vault.aiKey)
                 summary.secretsRestored++
             }
             for (s in vault.apiSecrets) {

@@ -25,7 +25,7 @@ interface RemoteControl {
 /** Adapter RemoteControl ke DownloadManager (Kotlin). */
 class DownloadManagerRemoteControl(
     private val manager: DownloadManager,
-    private val settings: MdmSettings
+    private val settings: MjrSettings
 ) : RemoteControl {
     override val downloads: List<RemoteDownload>
         get() = manager.jobs.map { j ->

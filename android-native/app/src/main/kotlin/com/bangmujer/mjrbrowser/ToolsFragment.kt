@@ -57,7 +57,7 @@ class ToolsFragment : Fragment() {
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
     ): View {
         _binding = FragmentToolsBinding.inflate(inflater, container, false)
-        val settings = MdmSettings(requireContext())
+        val settings = MjrSettings(requireContext())
         val activity = requireActivity() as MainActivity
 
         // --- Workspace: kategori + cari + kartu ---
@@ -225,7 +225,7 @@ class ToolsFragment : Fragment() {
 
     private fun buildToolCards(): List<ToolCard> {
         val activity = requireActivity() as MainActivity
-        val settings = MdmSettings(requireContext())
+        val settings = MjrSettings(requireContext())
         val debridCount = DebridService.values().count { settings.debridKey(it) != null }
         return listOf(
             ToolCard("🎬", "Video Grabber", "Deteksi media di halaman → unduh.", "Unduhan", null) {
@@ -333,7 +333,7 @@ class ToolsFragment : Fragment() {
      */
     private fun showProxyDialog() {
         val ctx = requireContext()
-        val settings = MdmSettings(ctx)
+        val settings = MjrSettings(ctx)
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 24, 48, 24)

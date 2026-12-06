@@ -15,7 +15,7 @@ import java.util.concurrent.Executors
  * DevTools penuh (Batch C, port iOS DevToolsView): Console + REPL,
  * Elements (tap-to-inspect), Network (daftar + detail + resource),
  * Storage (dump + hapus). Data dari devtools-bridge.js lewat channel
- * MdmDevTools → DevToolsStore (per tab aktif).
+ * MjrDevTools → DevToolsStore (per tab aktif).
  *
  * Eval JS harus dari thread latar (BrowserFragment.evalPageJs mengembalikan
  * "" kalau dipanggil di thread UI) — semua eval di sini lewat executor.

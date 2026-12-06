@@ -6,7 +6,7 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Kripto MEGA (port Kotlin dari Mdm.Core MegaCrypto):
+ * Kripto MEGA (port Kotlin dari Mjr.Core MegaCrypto):
  * kunci file tersimpan "merged" (16 byte pertama = AES key XOR 16 byte
  * kedua/MAC); unmerge = XOR. File diunduh terenkripsi AES-128-CTR
  * (IV = nonce 8 byte + 8 byte nol) lalu didekripsi streaming.

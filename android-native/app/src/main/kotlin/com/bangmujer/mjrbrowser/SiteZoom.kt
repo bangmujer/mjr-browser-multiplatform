@@ -6,7 +6,7 @@ import org.json.JSONObject
 /**
  * Zoom per situs (port iOS BrowserSession.siteZoom + zoomScale(for:) +
  * applyZoom + installPinchZoom, v0.7.0 Batch A). Mirror dari
- * native/src/Mdm.Core/SiteZoom.cs — perilaku harus sama.
+ * native/src/Mjr.Core/SiteZoom.cs — perilaku harus sama.
  */
 object SiteZoom {
     const val MIN = 0.5

@@ -198,7 +198,7 @@ object AiToolsFactory {
     /** Bungkus script agar hasilnya selalu string (port iOS runJavaScript). */
     internal fun wrapRunJavascript(script: String): String {
         val encoded = JSONObject.quote(script)
-        return "(function(){ try { const __mdmR = eval($encoded); if (__mdmR === undefined) return 'undefined'; if (typeof __mdmR === 'function') return '[function ' + (__mdmR.name || 'anonymous') + ']'; try { const __mdmJ = JSON.stringify(__mdmR); if (__mdmJ !== undefined) return __mdmJ; } catch (__mdmE) {} return String(__mdmR); } catch (__mdmE) { return 'Error: ' + (__mdmE && __mdmE.message ? __mdmE.message : String(__mdmE)); } })()"
+        return "(function(){ try { const __mjrR = eval($encoded); if (__mjrR === undefined) return 'undefined'; if (typeof __mjrR === 'function') return '[function ' + (__mjrR.name || 'anonymous') + ']'; try { const __mjrJ = JSON.stringify(__mjrR); if (__mjrJ !== undefined) return __mjrJ; } catch (__mjrE) {} return String(__mjrR); } catch (__mjrE) { return 'Error: ' + (__mjrE && __mjrE.message ? __mjrE.message : String(__mjrE)); } })()"
     }
 
     internal fun truncate(text: String, max: Int, note: String? = null): String {

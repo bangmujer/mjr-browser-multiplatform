@@ -32,7 +32,7 @@ data class CustomUserscript(val id: String, val name: String, val source: String
 
 class UserscriptManager(private val context: Context) {
     companion object {
-        // Urutan = urutan injeksi di MdmJsBridge / Mdm.Core BrowserScripts.
+        // Urutan = urutan injeksi di MjrJsBridge / Mjr.Core BrowserScripts.
         val builtinIds = listOf(
             "lift",
             "gallery-unlock",
@@ -48,13 +48,22 @@ class UserscriptManager(private val context: Context) {
         )
     }
 
-    private val file: File get() = File(context.filesDir, "mdm_userscripts.json")
-    private val settings = MdmSettings(context)
+    private val file: File get() = File(context.filesDir, "mjr_userscripts.json")
+    private val settings = MjrSettings(context)
 
     var customScripts: MutableList<CustomUserscript> = mutableListOf()
         private set
 
+    /** Migrasi sekali jalan: file lama v0.8.0 mdm_userscripts.json → nama baru. */
+    private fun migrateLegacyFile() {
+        val legacy = File(context.filesDir, "mdm_userscripts.json")
+        if (!file.exists() && legacy.exists()) {
+            try { legacy.renameTo(file) } catch (_: Exception) { }
+        }
+    }
+
     fun load() {
+        migrateLegacyFile()
         customScripts = try {
             if (!file.exists()) return
             val arr = JSONArray(file.readText())

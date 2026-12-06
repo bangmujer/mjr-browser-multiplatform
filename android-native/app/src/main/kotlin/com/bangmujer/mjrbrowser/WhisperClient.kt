@@ -15,18 +15,18 @@ import java.util.UUID
  * ini — bila 404, kembalikan pesan yang jelas, bukan crash.
  */
 class WhisperClient(private val context: Context) {
-    private val settings = MdmSettings(context)
+    private val settings = MjrSettings(context)
 
     val configured: Boolean
-        get() = (SecretStore.get("mdm_ai_key") ?: "").isNotEmpty()
+        get() = (SecretStore.get("mjr_ai_key") ?: "").isNotEmpty()
 
     /** Transkrip file audio; kembalikan (teks, error) — salah satunya null. */
     fun transcribe(audioPath: String, model: String = "whisper-1"): Pair<String?, String?> {
-        val key = SecretStore.get("mdm_ai_key") ?: return null to "Kunci API belum diisi."
+        val key = SecretStore.get("mjr_ai_key") ?: return null to "Kunci API belum diisi."
         val file = File(audioPath)
         if (!file.exists()) return null to "File audio tidak ada."
         return try {
-            val boundary = "----mdm${UUID.randomUUID()}"
+            val boundary = "----mjr${UUID.randomUUID()}"
             val url = URL(settings.aiBaseUrl.trimEnd('/') + "/audio/transcriptions")
             val conn = url.openConnection() as HttpURLConnection
             conn.requestMethod = "POST"

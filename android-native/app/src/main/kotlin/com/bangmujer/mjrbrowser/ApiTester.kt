@@ -105,14 +105,23 @@ object AndroidApiSecrets : ApiSecrets {
 }
 
 /**
- * Store request API (file mdm-api-requests.json di filesDir).
+ * Store request API (file mjr-api-requests.json di filesDir).
  * Password/token/kunci API TIDAK PERNAH ditulis ke JSON — disimpan di
  * SecretStore (EncryptedSharedPreferences) dengan kunci per request id.
  */
 class ApiTesterStore(private val filesDir: File, private val secrets: ApiSecrets = AndroidApiSecrets) {
-    private val file = File(filesDir, "mdm-api-requests.json")
+    private val file = File(filesDir, "mjr-api-requests.json")
+
+    /** Migrasi sekali jalan: file lama v0.8.0 mdm-api-requests.json → nama baru. */
+    private fun migrateLegacyFile() {
+        val legacy = File(filesDir, "mdm-api-requests.json")
+        if (!file.exists() && legacy.exists()) {
+            try { legacy.renameTo(file) } catch (_: Exception) { }
+        }
+    }
 
     fun load(): MutableList<ApiRequest> {
+        migrateLegacyFile()
         return try {
             if (!file.isFile) return mutableListOf()
             val arr = JSONArray(file.readText())
@@ -304,7 +313,7 @@ object ApiTesterSender {
     /** Cookie jar bersama untuk request yang cookiesEnabled (in-memory). */
     private val cookieStore = mutableListOf<HttpCookie>()
 
-    /** Proxy yang dipakai semua kiriman (diisi app dari MdmSettings; null = langsung). */
+    /** Proxy yang dipakai semua kiriman (diisi app dari MjrSettings; null = langsung). */
     var proxy: ApiProxy? = null
 
     fun contentTypeFor(kind: ApiBodyKind): String = when (kind) {

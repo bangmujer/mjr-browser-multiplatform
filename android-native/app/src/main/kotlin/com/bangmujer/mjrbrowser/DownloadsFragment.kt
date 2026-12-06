@@ -69,7 +69,7 @@ class DownloadsFragment : Fragment() {
         candidatesContainer = view.findViewById(R.id.candidatesContainer)
         checksumInput = view.findViewById(R.id.checksumInput)
         // v0.6.0: jadwal dari settings diterapkan ke antrean.
-        val settings = MdmSettings(requireContext())
+        val settings = MjrSettings(requireContext())
         manager.scheduler = DownloadScheduler(
             enabled = settings.schedulerEnabled,
             start = settings.schedulerStart,
@@ -175,7 +175,7 @@ class DownloadsFragment : Fragment() {
     }
 
     /** Deteksi link clipboard (v0.6.0, port iOS): tiap link ditawarkan sekali — isi kotak link + status. */
-    private fun startClipboardWatcher(settings: MdmSettings) {
+    private fun startClipboardWatcher(settings: MjrSettings) {
         val clipboard = requireContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE)
             as android.content.ClipboardManager
         clipboardWatcher = ClipboardLinkWatcher(
@@ -200,7 +200,7 @@ class DownloadsFragment : Fragment() {
     /** Dialog pengaturan unduhan (v0.6.0): jadwal + bersih file sementara. */
     private fun showDownloadSettings() {
         val ctx = requireContext()
-        val settings = MdmSettings(ctx)
+        val settings = MjrSettings(ctx)
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 24, 48, 24)
@@ -288,7 +288,7 @@ class DownloadsFragment : Fragment() {
         resolveStatus.text = "Mencari…"
         candidatesContainer.removeAllViews()
         val ctx = requireContext().applicationContext
-        val settings = MdmSettings(ctx)
+        val settings = MjrSettings(ctx)
         resolveExecutor.execute {
             try {
                 val result = LinkResolver.resolveLink(raw, settings.teraboxNdus, settings.cobaltInstance)
@@ -365,7 +365,7 @@ class DownloadsFragment : Fragment() {
         return Button(ctx).apply {
             text = label
             setOnClickListener {
-                val settings = MdmSettings(ctx.applicationContext)
+                val settings = MjrSettings(ctx.applicationContext)
                 val input = EditText(ctx).apply {
                     hint = "Cookie ndus Terabox"
                     setText(settings.teraboxNdus ?: "")

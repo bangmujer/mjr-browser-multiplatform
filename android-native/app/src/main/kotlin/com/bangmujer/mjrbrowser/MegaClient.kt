@@ -34,7 +34,7 @@ data class MegaFolderNode(
 }
 
 /**
- * Klien MEGA (port Kotlin dari Mdm.Core MegaClient): API publik
+ * Klien MEGA (port Kotlin dari Mjr.Core MegaClient): API publik
  * g.api.mega.co.nz, tanpa akun. File: POST {"a":"g","g":1,"ssl":2,"p":node}
  * → link unduhan sementara + atribut terenkripsi (nama asli).
  * Folder: POST {"a":"f","c":1,"r":1} lalu buka share-key (ECB) + atribut (CBC).
