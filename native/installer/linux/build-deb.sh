@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # build-deb.sh — build the native Linux .deb from the self-contained
-# dotnet publish output of Mdm.Linux (GtkSharp + CEF via CefGlue).
+# dotnet publish output of Mjr.Linux (GtkSharp + CEF via CefGlue).
 #
 # Usage (from the repo root):
 #   bash native/installer/linux/build-deb.sh <publish-dir> <version> [output-deb]
