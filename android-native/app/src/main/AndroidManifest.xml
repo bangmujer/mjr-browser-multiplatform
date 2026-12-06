@@ -16,7 +16,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="MJR Browser"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Mdm">
+        android:theme="@style/Theme.Mjr">
         <activity
             android:name=".MainActivity"
             android:exported="true"
