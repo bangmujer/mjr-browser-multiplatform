@@ -12,7 +12,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 1
-        versionName = "0.8.0"
+        versionName = "0.8.1"
     }
 
     buildTypes {
@@ -38,7 +38,7 @@ android {
     // saat build (bukan duplikat di repo). Regenerasi: tools/extract-shared-js.py
     sourceSets {
         getByName("main") {
-            assets.srcDirs("src/main/assets", "build/generated/mdm-js")
+            assets.srcDirs("src/main/assets", "build/generated/mjr-js")
         }
     }
 }
@@ -67,6 +67,6 @@ dependencies {
 // Copy shared-js (*.js saja) ke generated assets sebelum mergeAssets.
 val copySharedJs by tasks.registering(Copy::class) {
     from("../../native/shared-js") { include("*.js") }
-    into("build/generated/mdm-js")
+    into("build/generated/mjr-js")
 }
 tasks.named("preBuild") { dependsOn(copySharedJs) }
