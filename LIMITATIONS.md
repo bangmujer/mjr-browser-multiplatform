@@ -4,9 +4,9 @@ Honest limits. These are platform or architecture constraints, not bugs to repor
 
 ## Browser
 
-- **Desktop WebView engines (Windows CefSharp 156 / Linux CEF 120 via CefGlue) — v0.4.0.** The recorder injects at page load end, so network activity in the first moments of a page can escape recording (proven in the Linux smoke test: a fetch fired immediately after load was missed, one fired 1 s later was recorded). JS return values work on both desktops (Windows: `EvaluateScriptAsync`; Linux: a `__mdmEval` helper that posts the result back on `MdmLog`). Cookies are readable on Windows (CefSharp cookie manager); on Linux only `document.cookie` is visible, so HttpOnly cookies do not appear in the forensics sheet.
+- **Desktop WebView engines (Windows CefSharp 156 / Linux CEF 120 via CefGlue) — v0.4.0.** The recorder injects at page load end, so network activity in the first moments of a page can escape recording (proven in the Linux smoke test: a fetch fired immediately after load was missed, one fired 1 s later was recorded). JS return values work on both desktops (Windows: `EvaluateScriptAsync`; Linux: a `__mjrEval` helper that posts the result back on `MjrLog`). Cookies are readable on Windows (CefSharp cookie manager); on Linux only `document.cookie` is visible, so HttpOnly cookies do not appear in the forensics sheet.
 - **AdBlock is element hiding only.** In the WebView, ads are hidden by selector; there is no network-level or Ghostery-style blocking.
-- **Gallery Unlock forces `accept="image/*"`** on file inputs. The OS file chooser itself is not under MDM's control; photo compression applies on MDM's own file paths (e.g. the AI picker).
+- **Gallery Unlock forces `accept="image/*"`** on file inputs. The OS file chooser itself is not under MJR Browser's control; photo compression applies on MJR Browser's own file paths (e.g. the AI picker).
 - **Timer bypass does not work on captcha / human verification.** The 3-mode bypass (Virtual Clock 50x / Aggressive Resolver / Both) only accelerates timers and clicks Get Link; sites that demand a captcha or a server-side wait still need the user. There are no per-provider domain matchers — the iOS implementation is generic too.
 
 ## Downloads

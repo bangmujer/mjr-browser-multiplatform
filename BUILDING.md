@@ -2,8 +2,8 @@
 
 Flutter was removed in v0.4.0 (slice 6). The three apps are native now:
 
-- **Windows** — C# WPF (.NET 8) + Chromium via CefSharp (`native/src/Mdm.Windows/`)
-- **Linux** — C# GtkSharp (GTK 3) + CEF via CefGlue (`native/src/Mdm.Linux/`), sharing `native/src/Mdm.Core/` with Windows
+- **Windows** — C# WPF (.NET 8) + Chromium via CefSharp (`native/src/Mjr.Windows/`)
+- **Linux** — C# GtkSharp (GTK 3) + CEF via CefGlue (`native/src/Mjr.Linux/`), sharing `native/src/Mjr.Core/` with Windows
 - **Android** — Kotlin + system WebView (`android-native/`)
 
 ## Requirements
@@ -16,19 +16,19 @@ Flutter was removed in v0.4.0 (slice 6). The three apps are native now:
 
 ```sh
 # Windows + Linux (one solution; 0 warnings, 0 errors is the bar)
-dotnet build native/Mdm.sln -c Release
+dotnet build native/Mjr.sln -c Release
 
 # Windows publish (self-contained win-x64) + installer
-dotnet publish native/src/Mdm.Windows/Mdm.Windows.csproj -c Release -r win-x64 --self-contained true -o publish-windows-native
+dotnet publish native/src/Mjr.Windows/Mjr.Windows.csproj -c Release -r win-x64 --self-contained true -o publish-windows-native
 iscc native/installer/windows/installer.iss   # needs Inno Setup; CI installs it via choco
 
 # Linux publish (self-contained linux-x64) + .deb
-dotnet publish native/src/Mdm.Linux/Mdm.Linux.csproj -c Release -r linux-x64 --self-contained true -o publish-linux-native
+dotnet publish native/src/Mjr.Linux/Mjr.Linux.csproj -c Release -r linux-x64 --self-contained true -o publish-linux-native
 bash native/installer/linux/build-deb.sh publish-linux-native "$(cat VERSION | tr -d '[:space:]')"
 
 # Android (run ONE Gradle build at a time — parallel builds deadlock on the journal cache lock)
 cd android-native
-bash gradlew testDebugUnitTest --tests "com.bangmujer.misterdownloadmanager.PlatformClientsTest" --tests "com.bangmujer.misterdownloadmanager.Slice5Test"   # pure-JVM tests; TorrentDownloadTest needs a live seeder rig on [::1], local only
+bash gradlew testDebugUnitTest --tests "com.bangmujer.mjrbrowser.PlatformClientsTest" --tests "com.bangmujer.mjrbrowser.Slice5Test"   # pure-JVM tests; TorrentDownloadTest needs a live seeder rig on [::1], local only
 bash gradlew assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
 ```
 

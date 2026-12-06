@@ -1,5 +1,16 @@
 # Changelog — MJR Browser (multiplatform)
 
+## 0.8.1
+
+### Changed
+- **Sapu bersih `mdm` → `mjr` di kode** (lanjutan rename v0.8.0): semua penanda `__mdm*` + channel JS (`MdmLog`/`MdmMedia`/`MdmShare`/`MdmDevTools`) di `native/shared-js/` menjadi `__mjr*` + `MjrLog`/`MjrMedia`/`MjrShare`/`MjrDevTools`; namespace + proyek C# `Mdm.*` → `Mjr.*`; sebutan "MDM" di docs → "MJR Browser"/"MJR".
+- **File data di-rename ke `mjr-*.json`**: `mdm-state.json`, `mdm-browser-settings.json`, `mdm-browser-history.json`, `mdm-reading-list.json`, `mdm-logins.json`, `mdm-browser-tabs.json`, `mdm-ai-chats.json`, `mdm-api-requests.json`, `mdm-intercept-rules.json`, `mdm_download_queue.json`, `mdm_settings.json`, `mdm_ai_sessions.json`, `mdm_secrets.json`, `mdm_userscripts.json` → nama `mjr-*` yang sama. **Migrasi otomatis sekali jalan**: saat pertama dibuka, app memindahkan file lama ke nama baru (isi tidak berubah); kalau file baru sudah ada, file lama diabaikan.
+- **Backup lama tetap bisa di-restore**: backup `.tgz` v0.7.0/v0.8.0 (format + envelope tidak berubah) tetap terbaca; file `mdm-*.json` di dalam backup ikut dimigrasi ke `mjr-*.json` saat restore.
+- Versi 0.8.1 di semua tempat (file `VERSION`, `versionName` APK, subtitle header desktop, teks Tentang, versi creator HAR, fallback versi Android).
+
+### Notes
+- **Tidak ada perubahan fitur di v0.8.1 — sapu `mdm` + bump versi saja.** Semua fitur v0.8.0 tidak berubah.
+
 ## 0.8.0
 
 ### Changed

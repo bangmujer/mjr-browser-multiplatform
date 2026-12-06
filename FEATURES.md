@@ -4,9 +4,9 @@ Every feature below is implemented in the code. Anything not listed here is not 
 
 ## Browser
 
-- WebView on Android (system WebView), Windows (Chromium via CefSharp 156), Linux (CEF 120 via CefGlue, off-screen rendering) — same 22 shared JS files and the same 4 JS channels (`MdmLog` / `MdmMedia` / `MdmShare` / `MdmDevTools`) on all three: Windows binds them with CefSharp's JavaScript object repository, Linux with a V8 extension + process message (CefGlue has no message router), Android with `addJavascriptInterface`. No loopback bridge anywhere.
+- WebView on Android (system WebView), Windows (Chromium via CefSharp 156), Linux (CEF 120 via CefGlue, off-screen rendering) — same 22 shared JS files and the same 4 JS channels (`MjrLog` / `MjrMedia` / `MjrShare` / `MjrDevTools`) on all three: Windows binds them with CefSharp's JavaScript object repository, Linux with a V8 extension + process message (CefGlue has no message router), Android with `addJavascriptInterface`. No loopback bridge anywhere.
 - Start page (v0.7.0): favorites grid (8 collapsed / "Lihat Semua"), 6 search engines (Google default), voice search, privacy card (distinct hosts in 7 days + adblock status — no fabricated blocked counts), reading section (first 4), recent (latest per host, top 4, relative day in id-ID), frequent (top 4 by visit count), recommended 8 curated sites. New tab = start page; closing the last tab resets to a fresh start page.
-- Reading list (v0.7.0): save the current page (dedupe by URL), mark read, clear read, newest first; stored in `mdm-reading-list.json`.
+- Reading list (v0.7.0): save the current page (dedupe by URL), mark read, clear read, newest first; stored in `mjr-reading-list.json` (since v0.8.1; old `mdm-*.json` files are migrated automatically on first launch).
 - Per-site zoom (v0.7.0): 50–200% in 10% steps, per host (exact → www-insensitive/subdomain match), applied live without reload + pinch-zoom viewport fix script.
 - Print (v0.7.0): system print dialog (Windows `Print()`, Linux `CefBrowserHost.Print()`, Android `PrintManager`).
 - Translate page in-place (v0.7.0, replaces the v0.6.0 proxy that opened translate.google.com): reads page text via JS, translates via the unofficial Google web endpoint (no key, replaceable), writes back via JS, "Tampilkan asli" restores without reload; 20 languages, auto-detect source.
@@ -20,7 +20,7 @@ Every feature below is implemented in the code. Anything not listed here is not 
 - "Unduh link ini" sends the current page URL to the Unduh tab resolver.
 - Floating DevTools + Media buttons that hide with the chrome on scroll down (v1.1.8).
 - Lift script: keeps bottom bars, dialogs, and drawers reachable above the chrome; docked bottom sheets are never lifted (v1.1.11); MediaFire empty bars are not lifted; general hide guard refuses root containers and real-content containers (v1.1.10); Terabox video/player containers are never hidden (v1.1.12).
-- Userscripts: Gallery Unlock (open the gallery instead of the camera for file inputs; optional JPEG ±1600px compression with EXIF stripped), AdBlock (element hiding), timer bypass (countdown overlays, Skip/Continue), Terabox cleanup + floating "Unduh di MDM" button on Terabox share pages.
+- Userscripts: Gallery Unlock (open the gallery instead of the camera for file inputs; optional JPEG ±1600px compression with EXIF stripped), AdBlock (element hiding), timer bypass (countdown overlays, Skip/Continue), Terabox cleanup + floating "Unduh di MJR Browser" button on Terabox share pages.
 - Browser AI panel: ask about the current page (page text up to 4000 chars as context).
 - Password autofill from the password manager; web forensics sheet (with live network recorder); page-source download; save page offline; WiFi file sharing.
 
@@ -77,7 +77,7 @@ Every feature below is implemented in the code. Anything not listed here is not 
 - API Tester (v0.7.0): saved HTTP requests (query/header pairs, Basic/Bearer/API-key auth, body, cookies on/off), send with 30 s timeout, pretty-printed JSON responses (sorted keys); secrets live in SecretStore, never in the JSON file.
 - Remote Control LAN (v0.7.0): the file-sharing server also serves `/add?url=`, `/pause/<id>`, `/resume/<id>` (token or `Authorization: Bearer <token>`), so another device on the same WiFi can add and control downloads; dual-stack listener.
 - Proxy & DNS (v0.7.0): HTTP/SOCKS5 proxy for CEF (applies at CEF start — restart the app); custom DNS field is stored only, not applied yet.
-- DevTools (v0.7.0): custom MDM DevTools (Console + REPL, inspect element, network, storage, page info) on all three platforms; plus the real Chromium DevTools on F12 / Ctrl+Shift+I (Windows/Linux only).
+- DevTools (v0.7.0): custom MJR Browser DevTools (Console + REPL, inspect element, network, storage, page info) on all three platforms; plus the real Chromium DevTools on F12 / Ctrl+Shift+I (Windows/Linux only).
 - Backup & Restore (v0.7.0): one passphrase-encrypted `.tgz` (same format as iOS v1.1.22, cross-platform compatible) — manifest + encrypted vault (passwords, debrid keys, Terabox `ndus`, AI key, API secrets) + 8 JSON data files + Downloads files (except `*.part`); restore always asks for the passphrase and reopens the backed-up tabs.
 - WiFi file sharing: serve the Downloads folder over LAN (QR + URL, per-start pairing token).
 - Save page offline: full page + resources as index.html + ZIP.
