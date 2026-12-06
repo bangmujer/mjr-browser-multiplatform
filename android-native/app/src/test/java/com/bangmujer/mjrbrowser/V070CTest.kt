@@ -38,7 +38,7 @@ class V070CTest {
         req.body = "{\"b\":1,\"a\":2}"
         s.upsert(req)
         assertEquals(2, s.nextNumber())
-        val json = File(tmp, "mdm-api-requests.json").readText()
+        val json = File(tmp, "mjr-api-requests.json").readText()
         assertFalse(json.contains("rahasia123"))
         val reloaded = s.load()
         assertEquals(1, reloaded.size)

@@ -53,7 +53,7 @@ class V070BTest {
         override fun openUrl(url: String) = "Dibuka di tab baru: $url"
         override fun closeTab(tabId: String) = "Tab ditutup: $tabId."
         override fun switchTab(tabId: String) = "Pindah ke tab: $tabId."
-        override fun appInfo() = "MDM v0.7.0-test. Download: 2 total. Tab browser terbuka: 2."
+        override fun appInfo() = "MJR Browser v0.8.1-test. Download: 2 total. Tab browser terbuka: 2."
         override fun evalPage(script: String) = when {
             script.contains("innerText") -> "Halo dunia"
             script.contains("outerHTML") -> "<html></html>"

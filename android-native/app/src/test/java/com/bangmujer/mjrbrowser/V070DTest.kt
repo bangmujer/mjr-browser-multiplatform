@@ -30,7 +30,7 @@ class V070DTest {
 
     @Test
     fun interceptStoreSaveLoadAndScripts() {
-        val dir = File.createTempFile("mdm-test", "").let { it.delete(); it.mkdir(); it }
+        val dir = File.createTempFile("mjr-test", "").let { it.delete(); it.mkdir(); it }
         try {
             val store = InterceptRuleStore(dir)
             store.rules.add(InterceptRule(id = "r1", name = "Blokir iklan", match = "doubleclick"))
@@ -41,14 +41,14 @@ class V070DTest {
             assertEquals("Jeda API", loaded.rules[1].name)
             assertEquals(InterceptMode.BREAKPOINT, loaded.rules[1].mode)
             val push = loaded.buildPushScript()
-            assertTrue(push.contains("__mdmInterceptRules"))
+            assertTrue(push.contains("__mjrInterceptRules"))
             assertTrue(push.contains("doubleclick"))
             assertTrue(push.contains("\"mode\":\"breakpoint\""))
-            assertTrue(push.contains("__mdmInterceptOn = true"))
+            assertTrue(push.contains("__mjrInterceptOn = true"))
             val resolve = InterceptRuleStore.buildResolveScript(
                 "bp1_x", "continue", "https://a.test/b",
                 mapOf("X-A" to "1"), "body-baru")
-            assertTrue(resolve.contains("__mdmBreakpointResolve"))
+            assertTrue(resolve.contains("__mjrBreakpointResolve"))
             assertTrue(resolve.contains("bp1_x"))
             assertTrue(resolve.contains("https://a.test/b"))
             assertTrue(resolve.contains("X-A"))
@@ -66,14 +66,14 @@ class V070DTest {
         ForensicStore.onBreakpoint = { scope, ev -> scopeSeen = scope; evSeen = ev }
         try {
             val ok = ForensicStore.recordFromJson(
-                """{"mdmForensic":true,"kind":"breakpoint","bpId":"bp9_1","method":"POST","url":"https://a.test/api/login","reqHeaders":{"X-A":"1"},"reqBody":"{\"u\":1}","message":"Jeda API"}""",
+                """{"mjrForensic":true,"kind":"breakpoint","bpId":"bp9_1","method":"POST","url":"https://a.test/api/login","reqHeaders":{"X-A":"1"},"reqBody":"{\"u\":1}","message":"Jeda API"}""",
                 "tab-7")
             assertTrue(ok)
             assertEquals("tab-7", scopeSeen)
             assertEquals("breakpoint", evSeen?.kind)
             assertEquals("bp9_1", evSeen?.detail?.optString("bpId"))
             val ib = ForensicStore.recordFromJson(
-                """{"mdmForensic":true,"kind":"intercept","method":"GET","url":"https://doubleclick.test/x","status":403,"message":"Rule Blokir iklan: diblokir"}""")
+                """{"mjrForensic":true,"kind":"intercept","method":"GET","url":"https://doubleclick.test/x","status":403,"message":"Rule Blokir iklan: diblokir"}""")
             assertTrue(ib)
             assertTrue(ForensicStore.events.any { it.kind == "intercept" })
         } finally {

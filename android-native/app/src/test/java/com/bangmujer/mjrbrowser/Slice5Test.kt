@@ -59,17 +59,17 @@ class Slice5Test {
     @Test fun recordFromJsonAllKinds() {
         ForensicStore.clear()
         assertTrue(ForensicStore.recordFromJson(
-            """{"mdmForensic":true,"t":1000,"kind":"net","method":"GET","url":"https://a.test/x","status":200,"ms":12}"""))
+            """{"mjrForensic":true,"t":1000,"kind":"net","method":"GET","url":"https://a.test/x","status":200,"ms":12}"""))
         assertTrue(ForensicStore.recordFromJson(
-            """{"mdmForensic":true,"t":1001,"kind":"ws","url":"wss://a.test/s","event":"open"}"""))
+            """{"mjrForensic":true,"t":1001,"kind":"ws","url":"wss://a.test/s","event":"open"}"""))
         assertTrue(ForensicStore.recordFromJson(
-            """{"mdmForensic":true,"t":1002,"kind":"jwt","url":"https://a.test/y","token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig","payload":{"sub":"123"}}"""))
+            """{"mjrForensic":true,"t":1002,"kind":"jwt","url":"https://a.test/y","token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig","payload":{"sub":"123"}}"""))
         assertTrue(ForensicStore.recordFromJson(
-            """{"mdmForensic":true,"t":1003,"kind":"eme","url":"https://a.test/z","keySystem":"com.widevine.alpha"}"""))
+            """{"mjrForensic":true,"t":1003,"kind":"eme","url":"https://a.test/z","keySystem":"com.widevine.alpha"}"""))
         assertTrue(ForensicStore.recordFromJson(
-            """{"mdmForensic":true,"t":1004,"kind":"crypto","url":"https://a.test/w","op":"digest"}"""))
+            """{"mjrForensic":true,"t":1004,"kind":"crypto","url":"https://a.test/w","op":"digest"}"""))
         assertTrue(ForensicStore.recordFromJson(
-            """{"mdmForensic":true,"t":1005,"kind":"m3u8","url":"https://a.test/v.m3u8","keys":["sk-abc"],"segments":3}"""))
+            """{"mjrForensic":true,"t":1005,"kind":"m3u8","url":"https://a.test/v.m3u8","keys":["sk-abc"],"segments":3}"""))
         assertEquals(6, ForensicStore.events.size)
         assertEquals(1, ForensicStore.netEvents.size)
         assertEquals(1, ForensicStore.wsEvents.size)
@@ -83,8 +83,8 @@ class Slice5Test {
         ForensicStore.clear()
         assertFalse(ForensicStore.recordFromJson("""{"hello":"world"}"""))
         assertFalse(ForensicStore.recordFromJson("""not json"""))
-        assertFalse(ForensicStore.recordFromJson("""{"mdmForensic":false,"kind":"net"}"""))
-        assertFalse(ForensicStore.recordFromJson("""{"mdmForensic":true,"kind":"unknown"}"""))
+        assertFalse(ForensicStore.recordFromJson("""{"mjrForensic":false,"kind":"net"}"""))
+        assertFalse(ForensicStore.recordFromJson("""{"mjrForensic":true,"kind":"unknown"}"""))
         assertEquals(0, ForensicStore.events.size)
     }
 
@@ -92,7 +92,7 @@ class Slice5Test {
         ForensicStore.clear()
         ForensicStore.setHost("https://a.test/page")
         ForensicStore.recordFromJson(
-            """{"mdmForensic":true,"t":1,"kind":"net","url":"https://a.test/x","status":200,"ms":1}""")
+            """{"mjrForensic":true,"t":1,"kind":"net","url":"https://a.test/x","status":200,"ms":1}""")
         assertEquals(1, ForensicStore.events.size)
         ForensicStore.setHost("https://a.test/lain")
         assertEquals(1, ForensicStore.events.size) // host sama → tidak kosong
@@ -104,11 +104,11 @@ class Slice5Test {
     @Test fun apiEndpointsAndCurl() {
         ForensicStore.clear()
         ForensicStore.recordFromJson(
-            """{"mdmForensic":true,"t":1,"kind":"net","method":"GET","url":"https://api.test/v1/a","status":200,"ms":5}""")
+            """{"mjrForensic":true,"t":1,"kind":"net","method":"GET","url":"https://api.test/v1/a","status":200,"ms":5}""")
         ForensicStore.recordFromJson(
-            """{"mdmForensic":true,"t":2,"kind":"net","method":"POST","url":"https://api.test/v1/a","status":201,"ms":7}""")
+            """{"mjrForensic":true,"t":2,"kind":"net","method":"POST","url":"https://api.test/v1/a","status":201,"ms":7}""")
         ForensicStore.recordFromJson(
-            """{"mdmForensic":true,"t":3,"kind":"net","method":"GET","url":"https://api.test/v1/b","status":200,"ms":3}""")
+            """{"mjrForensic":true,"t":3,"kind":"net","method":"GET","url":"https://api.test/v1/b","status":200,"ms":3}""")
         val eps = ForensicStore.apiEndpoints
         assertEquals(2, eps["api.test/v1/a"])
         assertEquals(1, eps["api.test/v1/b"])
@@ -121,7 +121,7 @@ class Slice5Test {
         ForensicStore.clear()
         ForensicStore.setHost("https://a.test/p")
         ForensicStore.recordFromJson(
-            """{"mdmForensic":true,"t":1,"kind":"net","method":"GET","url":"https://a.test/x","status":200,"ms":5}""")
+            """{"mjrForensic":true,"t":1,"kind":"net","method":"GET","url":"https://a.test/x","status":200,"ms":5}""")
         val har = ForensicStore.toHar()
         assertEquals("1.2", har.getJSONObject("log").getString("version"))
         assertEquals(1, har.getJSONObject("log").getJSONArray("entries").length())
@@ -217,7 +217,7 @@ class Slice5Test {
 
     // --- Server berbagi file (socket [::1]) ---
     @Test fun fileSharingServer() {
-        val dir = File.createTempFile("mdm-share-", "").also { it.delete(); it.mkdir() }
+        val dir = File.createTempFile("mjr-share-", "").also { it.delete(); it.mkdir() }
         File(dir, "lagu.mp3").writeBytes(ByteArray(100) { 0x41 })
         val server = FileSharingServer(dir)
         val url = server.start()

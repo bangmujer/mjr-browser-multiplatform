@@ -68,7 +68,7 @@ class V060Test {
     // --- ArchiveExtractor ---
 
     @Test fun zipRoundTrip() {
-        val dir = createTempDir("mdm-zip")
+        val dir = createTempDir("mjr-zip")
         val zipPath = File(dir, "test.zip").path
         ZipOutputStream(File(zipPath).outputStream()).use { zip ->
             zip.putNextEntry(ZipEntry("a.txt")); zip.write("hello".toByteArray()); zip.closeEntry()
@@ -85,7 +85,7 @@ class V060Test {
     }
 
     @Test fun tarRoundTrip() {
-        val dir = createTempDir("mdm-tar")
+        val dir = createTempDir("mjr-tar")
         val tarPath = File(dir, "test.tar")
         tarPath.outputStream().use { fs ->
             val header = ByteArray(512)
@@ -105,7 +105,7 @@ class V060Test {
     }
 
     @Test fun zipSlipBlocked() {
-        val dir = createTempDir("mdm-evil")
+        val dir = createTempDir("mjr-evil")
         val zipPath = File(dir, "evil.zip").path
         ZipOutputStream(File(zipPath).outputStream()).use { zip ->
             zip.putNextEntry(ZipEntry("../evil.txt")); zip.write("x".toByteArray()); zip.closeEntry()
@@ -146,7 +146,7 @@ class V060Test {
     // --- TempCleaner ---
 
     @Test fun tempCleanerKeepsLiveParts() {
-        val dir = createTempDir("mdm-temp")
+        val dir = createTempDir("mjr-temp")
         File(dir, "orphan.part").writeText("x".repeat(100))
         File(dir, "live.part").writeText("y".repeat(50))
         File(dir, "film.mp4").writeText("z".repeat(10))

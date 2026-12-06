@@ -11,7 +11,7 @@ import java.io.File
 /**
  * Tes Batch E v0.7.0: Backup & restore (envelope + vault + tar + engine).
  * Termasuk tes lintas-implementasi: cross-backup.tgz dibuat oleh engine C#
- * (Mdm.Core) dan di-restore di sini — membuktikan formatnya sama.
+ * (Mjr.Core) dan di-restore di sini — membuktikan formatnya sama.
  */
 class V070ETest {
 
@@ -69,7 +69,7 @@ class V070ETest {
 
     @Test
     fun envelopeRoundTrip() {
-        val dir = createTempDir("mdm-env-test")
+        val dir = createTempDir("mjr-env-test")
         val plain = File(dir, "plain.bin").apply { writeBytes("bukan backup".toByteArray()) }
         assertFalse(BackupEnvelope.isEncrypted(plain))
         val enc = File(dir, "enc.bin")
@@ -88,8 +88,30 @@ class V070ETest {
     }
 
     @Test
+    fun envelopeAcceptsLegacyMagic() {
+        // Backup v0.8.0 memakai magic "MDM1"; backup baru menulis "MJR1".
+        // Isi (salt + chunk terenkripsi) formatnya sama — ganti 4 byte
+        // magic saja, lalu restore harus tetap berhasil.
+        val dir = createTempDir("mjr-env-legacy-test")
+        val plain = File(dir, "plain.bin").apply { writeBytes("data lama".toByteArray()) }
+        val enc = File(dir, "enc.bin")
+        BackupEnvelope.seal(plain, enc, "passphrase-ku")
+        val bytes = enc.readBytes()
+        bytes[0] = 0x4D
+        bytes[1] = 0x44
+        bytes[2] = 0x4D
+        bytes[3] = 0x31
+        val legacy = File(dir, "legacy.bin").apply { writeBytes(bytes) }
+        assertTrue(BackupEnvelope.isEncrypted(legacy))
+        val dec = File(dir, "dec.bin")
+        BackupEnvelope.open(legacy, dec, "passphrase-ku")
+        assertEquals("data lama", dec.readText())
+        dir.deleteRecursively()
+    }
+
+    @Test
     fun tarRoundTripWithLongName() {
-        val dir = createTempDir("mdm-tar-test")
+        val dir = createTempDir("mjr-tar-test")
         val longName = "Downloads/" + "folder-yang-sangat-panjang-".repeat(4) + "file.mp4"
         assertTrue(longName.length > 100)
         val tar = File(dir, "t.tar")
@@ -105,7 +127,7 @@ class V070ETest {
 
     @Test
     fun engineRoundTrip() {
-        val dir = createTempDir("mdm-eng-test")
+        val dir = createTempDir("mjr-eng-test")
         val dl = File(dir, "film.mp4").apply { writeText("isi-video") }
         val payload = VaultPayload(
             passwords = listOf(VaultLogin("id-1", "rahasia123")),
@@ -118,6 +140,8 @@ class V070ETest {
             platform = "android",
             includeFiles = true,
             passphrase = "passphrase-ku",
+            // Nama mdm-* = simulasi backup lama (v0.8.0): restore harus
+            // memetakannya ke nama mjr-* (lihat assert di bawah).
             jsonFiles = mapOf(
                 "mdm-state.json" to "{\"appVersion\":\"0.7.0-test\"}".toByteArray(),
                 "mdm-browser-history.json" to "[{\"id\":\"h1\"}]".toByteArray()
@@ -137,7 +161,8 @@ class V070ETest {
             assertEquals(1, restored.manifest.formatVersion)
             assertTrue(restored.manifest.hasVault)
             assertEquals("0.7.0-test", restored.manifest.appVersion)
-            assertTrue(restored.jsonFiles.containsKey("mdm-browser-history.json"))
+            assertTrue(restored.jsonFiles.containsKey("mjr-state.json"))
+            assertTrue(restored.jsonFiles.containsKey("mjr-browser-history.json"))
             assertTrue(restored.downloadNames.contains("film.mp4"))
             assertEquals("rahasia123", restored.vault!!.passwords[0].value)
             assertEquals("ndus-abc", restored.vault!!.teraboxNdus)
@@ -186,12 +211,12 @@ class V070ETest {
             ?: throw AssertionError("cross-backup.tgz tidak ada di test resources")
         val tmp = File.createTempFile("cross", ".tgz")
         url.openStream().use { it.copyTo(tmp.outputStream()) }
-        val dir = createTempDir("mdm-cross-test")
+        val dir = createTempDir("mjr-cross-test")
         val restored = BackupEngine.restoreBackup(tmp, "uji-cocok-123", File(dir, "staging"))
         try {
             assertEquals("0.7.0-test", restored.manifest.appVersion)
             assertTrue(restored.manifest.hasVault)
-            assertTrue(restored.jsonFiles.containsKey("mdm-browser-history.json"))
+            assertTrue(restored.jsonFiles.containsKey("mjr-browser-history.json"))
             assertTrue(restored.downloadNames.contains("film.mp4"))
             val vault = restored.vault!!
             assertEquals("rahasia123", vault.passwords[0].value)
