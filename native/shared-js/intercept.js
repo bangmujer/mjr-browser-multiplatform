@@ -5,19 +5,19 @@
  *  - aturan intercept (block / ganti URL / set header / ganti body /
  *    ganti respons fetch) → post {kind:'intercept'} sebagai pemberitahuan
  *  - breakpoint → jeda request sampai native resolve (60 dtk auto-lanjut)
- *    lewat window.__mdmBreakpointResolve(id, action, newUrl, newHeaders,
+ *    lewat window.__mjrBreakpointResolve(id, action, newUrl, newHeaders,
  *    newBody) → post {kind:'breakpoint', bpId, ...}
- * Rules datang dari native: window.__mdmInterceptRules (array JSON) +
- * window.__mdmInterceptOn (master switch). Hanya fetch/XHR yang bisa
+ * Rules datang dari native: window.__mjrInterceptRules (array JSON) +
+ * window.__mjrInterceptOn (master switch). Hanya fetch/XHR yang bisa
  * di-intercept — navigasi, gambar, skrip, dan WebSocket tidak lewat sini.
  * Request di awal load (sebelum skrip terpasang) tidak kena aturan. */
 (function () {
-  if (window.__mdmIntercept) return;
-  window.__mdmIntercept = true;
+  if (window.__mjrIntercept) return;
+  window.__mjrIntercept = true;
   function post(ev) {
     try {
-      MdmLog.postMessage(JSON.stringify(
-        Object.assign({ mdmForensic: true, t: Date.now() }, ev)));
+      MjrLog.postMessage(JSON.stringify(
+        Object.assign({ mjrForensic: true, t: Date.now() }, ev)));
     } catch (e) {}
   }
   function readHeaders(input, opts) {
@@ -42,9 +42,9 @@
   var bpPendingXHR = {};
   function findRule(url, method, kind) {
     try {
-      if (!window.__mdmInterceptOn || !window.__mdmInterceptRules) return null;
-      for (var r = 0; r < window.__mdmInterceptRules.length; r++) {
-        var rule = window.__mdmInterceptRules[r];
+      if (!window.__mjrInterceptOn || !window.__mjrInterceptRules) return null;
+      for (var r = 0; r < window.__mjrInterceptRules.length; r++) {
+        var rule = window.__mjrInterceptRules[r];
         if (!rule.enabled || rule.mode !== kind) continue;
         if (String(url).indexOf(rule.match) !== -1) return rule;
       }
@@ -88,15 +88,15 @@
       return;
     }
     try {
-      if (newUrl) { origOpen.call(p.xhr, p.xhr.__mdmFMethod || 'GET', newUrl); p.xhr.__mdmFURL = newUrl; }
+      if (newUrl) { origOpen.call(p.xhr, p.xhr.__mjrFMethod || 'GET', newUrl); p.xhr.__mjrFURL = newUrl; }
       if (newHeaders) {
-        p.xhr.__mdmFReqHeaders = p.xhr.__mdmFReqHeaders || {};
-        for (var hk in newHeaders) { origSetHeader.call(p.xhr, hk, newHeaders[hk]); p.xhr.__mdmFReqHeaders[hk] = newHeaders[hk]; }
+        p.xhr.__mjrFReqHeaders = p.xhr.__mjrFReqHeaders || {};
+        for (var hk in newHeaders) { origSetHeader.call(p.xhr, hk, newHeaders[hk]); p.xhr.__mjrFReqHeaders[hk] = newHeaders[hk]; }
       }
       origSend.call(p.xhr, (newBody === undefined || newBody === null) ? p.body : newBody);
     } catch (e) {}
   }
-  window.__mdmBreakpointResolve = function (id, action, newUrl, newHeaders, newBody) {
+  window.__mjrBreakpointResolve = function (id, action, newUrl, newHeaders, newBody) {
     var p = bpPending[id];
     if (p) {
       delete bpPending[id];
@@ -157,40 +157,40 @@
   var origSend = XMLHttpRequest.prototype.send;
   var origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
   XMLHttpRequest.prototype.setRequestHeader = function (k, v) {
-    try { this.__mdmFReqHeaders = this.__mdmFReqHeaders || {}; this.__mdmFReqHeaders[k] = v; } catch (e) {}
+    try { this.__mjrFReqHeaders = this.__mjrFReqHeaders || {}; this.__mjrFReqHeaders[k] = v; } catch (e) {}
     return origSetHeader.apply(this, arguments);
   };
   XMLHttpRequest.prototype.open = function (method, url) {
-    this.__mdmFMethod = method; this.__mdmFURL = url;
+    this.__mjrFMethod = method; this.__mjrFURL = url;
     return origOpen.apply(this, arguments);
   };
   XMLHttpRequest.prototype.send = function (body) {
     var xhr = this;
     var reqBody = shortStr(body, 4000);
-    var xbpRule = findRule(xhr.__mdmFURL || '', xhr.__mdmFMethod || 'GET', 'breakpoint');
+    var xbpRule = findRule(xhr.__mjrFURL || '', xhr.__mjrFMethod || 'GET', 'breakpoint');
     if (xbpRule) {
       var xbpId = 'bp' + (++bpSeq) + '_' + Date.now();
       bpPendingXHR[xbpId] = { xhr: xhr, body: body };
-      post({ kind: 'breakpoint', bpId: xbpId, method: xhr.__mdmFMethod || 'GET', url: String(xhr.__mdmFURL || ''), reqHeaders: xhr.__mdmFReqHeaders || {}, reqBody: reqBody, message: xbpRule.name });
+      post({ kind: 'breakpoint', bpId: xbpId, method: xhr.__mjrFMethod || 'GET', url: String(xhr.__mjrFURL || ''), reqHeaders: xhr.__mjrFReqHeaders || {}, reqBody: reqBody, message: xbpRule.name });
       setTimeout(function () { resolveXHRBreakpoint(xbpId, 'continue', null, null, null); }, 60000);
       return;
     }
-    var xiRule = findRule(xhr.__mdmFURL || '', xhr.__mdmFMethod || 'GET', 'intercept');
+    var xiRule = findRule(xhr.__mjrFURL || '', xhr.__mjrFMethod || 'GET', 'intercept');
     if (xiRule) {
-      var xapplied = applyInterceptRule(xiRule, xhr.__mdmFURL || '', xhr.__mdmFMethod || 'GET', xhr.__mdmFReqHeaders || {}, body);
+      var xapplied = applyInterceptRule(xiRule, xhr.__mjrFURL || '', xhr.__mjrFMethod || 'GET', xhr.__mjrFReqHeaders || {}, body);
       if (xapplied.blocked) {
-        post({ kind: 'intercept', method: xhr.__mdmFMethod || 'GET', url: String(xhr.__mdmFURL || ''), status: 403, message: 'Rule ' + xiRule.name + ': diblokir' });
+        post({ kind: 'intercept', method: xhr.__mjrFMethod || 'GET', url: String(xhr.__mjrFURL || ''), status: 403, message: 'Rule ' + xiRule.name + ': diblokir' });
         try { xhr.dispatchEvent(new Event('error')); } catch (e5) {}
         return;
       }
       if (xapplied.changed.length) {
-        post({ kind: 'intercept', method: xhr.__mdmFMethod || 'GET', url: String(xapplied.url), status: 0, message: 'Rule ' + xiRule.name + ': ' + xapplied.changed.join(', ') });
+        post({ kind: 'intercept', method: xhr.__mjrFMethod || 'GET', url: String(xapplied.url), status: 0, message: 'Rule ' + xiRule.name + ': ' + xapplied.changed.join(', ') });
       }
-      if (xapplied.url !== (xhr.__mdmFURL || '')) {
-        try { origOpen.call(xhr, xhr.__mdmFMethod || 'GET', xapplied.url); xhr.__mdmFURL = xapplied.url; } catch (e6) {}
+      if (xapplied.url !== (xhr.__mjrFURL || '')) {
+        try { origOpen.call(xhr, xhr.__mjrFMethod || 'GET', xapplied.url); xhr.__mjrFURL = xapplied.url; } catch (e6) {}
       }
       if (xapplied.changedHeader) {
-        try { origSetHeader.call(xhr, xapplied.changedHeader.name, xapplied.changedHeader.value); xhr.__mdmFReqHeaders = xapplied.headers; } catch (e7) {}
+        try { origSetHeader.call(xhr, xapplied.changedHeader.name, xapplied.changedHeader.value); xhr.__mjrFReqHeaders = xapplied.headers; } catch (e7) {}
       }
       return origSend.call(xhr, xapplied.body);
     }

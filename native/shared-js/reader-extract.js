@@ -2,7 +2,7 @@
 // Heuristik ringan ala readability: utamakan <article>/<main>/[role=main],
 // kalau tidak ada ambil kontainer dengan teks <p> terbanyak, lalu buang
 // script/style/nav/header/footer/aside/form/iframe. Kembalikan JSON string
-// { title, text } — platform mem-parse-nya (Mdm.Core ReaderMode.ParseResult).
+// { title, text } — platform mem-parse-nya (Mjr.Core ReaderMode.ParseResult).
 (function () {
     function cleanText(el) {
         var t = (el.innerText || el.textContent || "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n");

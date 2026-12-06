@@ -1,9 +1,9 @@
 
 (function(){
-if (window.__mdmGenericStream) return;
+if (window.__mjrGenericStream) return;
 var host = (location.hostname || '').toLowerCase();
 if(host.indexOf('terabox')>=0 || host.indexOf('1024tera')>=0 || host.indexOf('mirrobox')>=0 || host.indexOf('dubox')>=0) return;
-window.__mdmGenericStream = true;
+window.__mjrGenericStream = true;
 var AD_URL_PARTS = ['doubleclick', 'googlesyndication', 'taboola', 'outbrain', 'adnxs', 'criteo', 'adsrvr', 'moatads', 'scorecardresearch', 'amazon-adsystem'];
 var PROMO_PHRASES = ['Bagikan dan dapatkan banyak uang', 'Premium Exclusive 50% OFF', 'Premium 50% OFF', 'Analisis Cerdas AI', 'Harap simpan terlebih dahulu, lalu putar video lengkapnya.', 'Pindai kode QR dengan ponsel Anda untuk melihat', 'Klien PC', 'Rekomendasi', 'Recommended', 'Recommended for you', 'You may also like', 'You might also like', 'Yang mungkin Anda suka', 'Video terkait', 'Related videos', 'Related articles', 'Artikel terkait', 'Lihat juga'];
 var genericDone = null;
@@ -98,7 +98,7 @@ function findGenericPreviewBox(){
 function injectGenericVideo(box, urls, idx){
   if(idx >= urls.length) return;
   var v = document.createElement('video');
-  v.setAttribute('data-mdm-tb', '1');
+  v.setAttribute('data-mjr-tb', '1');
   v.src = urls[idx];
   v.controls = true;
   v.playsInline = true;
@@ -114,7 +114,7 @@ function injectGenericVideo(box, urls, idx){
 }
 function tryInjectGeneric(){
   if(document.readyState !== 'complete') return;
-  if(document.querySelector('video[data-mdm-tb="1"]')) return;
+  if(document.querySelector('video[data-mjr-tb="1"]')) return;
   var box = findGenericPreviewBox();
   if(!box){ genericDone = null; return; }
   if(genericDone === box) return;

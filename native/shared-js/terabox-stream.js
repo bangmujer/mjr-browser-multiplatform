@@ -1,9 +1,9 @@
 
 (function(){
-if (window.__mdmTeraboxStream) return;
+if (window.__mjrTeraboxStream) return;
 var host = (location.hostname || '').toLowerCase();
 if(host.indexOf('terabox')<0 && host.indexOf('1024tera')<0 && host.indexOf('mirrobox')<0 && host.indexOf('dubox')<0) return;
-window.__mdmTeraboxStream = true;
+window.__mjrTeraboxStream = true;
 var HMAC_KEY = 'iuuPc64E4Fhn0rTXEzrnbLph0o5qyEEa';
 var QUALITIES = ['M3U8_AUTO_480', 'M3U8_AUTO_360', 'M3U8_AUTO_720', 'M3U8_AUTO_1080'];
 var busy = false;
@@ -54,7 +54,7 @@ function findPreviewBox(){
   var best = null;
   for(var i=0; i<els.length; i++){
     var el = els[i];
-    if(el.querySelector('video[data-mdm-tb="1"]')) return el;
+    if(el.querySelector('video[data-mjr-tb="1"]')) return el;
     if(!hasDuration(textOf(el))) continue;
     if(el.querySelector('video')) continue;
     var w = el.offsetWidth || 0, h = el.offsetHeight || 0;
@@ -157,7 +157,7 @@ function tryQualities(j, file, box, qi, ct){
 }
 function injectVideo(box, url, j, file, qi, ct){
   var v = document.createElement('video');
-  v.setAttribute('data-mdm-tb', '1');
+  v.setAttribute('data-mjr-tb', '1');
   v.src = url;
   v.controls = true;
   v.playsInline = true;
@@ -179,7 +179,7 @@ function injectVideo(box, url, j, file, qi, ct){
 function tryInject(){
   if(busy) return;
   if(document.readyState !== 'complete') return;
-  if(document.querySelector('video[data-mdm-tb="1"]')) return;
+  if(document.querySelector('video[data-mjr-tb="1"]')) return;
   var box = findPreviewBox();
   if(!box) return;
   var s = getSurl();

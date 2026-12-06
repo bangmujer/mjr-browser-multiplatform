@@ -1,11 +1,11 @@
 
 (function(){
-if (window.__mdmMediaDetector) return;
-window.__mdmMediaDetector = true;
+if (window.__mjrMediaDetector) return;
+window.__mjrMediaDetector = true;
 function post(type, url){
   if(!url) return;
   try {
-    MdmMedia.postMessage(JSON.stringify({type:type, url:url}));
+    MjrMedia.postMessage(JSON.stringify({type:type, url:url}));
   } catch(e){}
 }
 function scan(){

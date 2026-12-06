@@ -1,26 +1,26 @@
 /* Tap-to-inspect (port iOS DevToolsBridge.startInspect, Batch C).
- * Hover menggarisbawahi elemen, klik melaporkannya lewat MdmDevTools
+ * Hover menggarisbawahi elemen, klik melaporkannya lewat MjrDevTools
  * lalu berhenti sendiri. Dipanggil on-demand via eval. */
 (function () {
-  if (window.__mdmInspectOn) return 'already';
-  window.__mdmInspectOn = true;
+  if (window.__mjrInspectOn) return 'already';
+  window.__mjrInspectOn = true;
   var current = null;
   function unoutline(el) {
     if (!el) return;
-    try { el.style.outline = el.__mdmPrevOutline || ''; } catch (e) {}
+    try { el.style.outline = el.__mjrPrevOutline || ''; } catch (e) {}
   }
   function outline(el) {
     try {
-      if (el.__mdmPrevOutline === undefined) el.__mdmPrevOutline = el.style.outline;
+      if (el.__mjrPrevOutline === undefined) el.__mjrPrevOutline = el.style.outline;
       el.style.outline = '2px solid #ff375f';
     } catch (e) {}
   }
-  window.__mdmOver = function (e) {
+  window.__mjrOver = function (e) {
     if (current && current !== e.target) unoutline(current);
     current = e.target;
     outline(current);
   };
-  window.__mdmPick = function (e) {
+  window.__mjrPick = function (e) {
     e.preventDefault();
     e.stopPropagation();
     var el = e.target;
@@ -33,7 +33,7 @@
     var html = '';
     try { html = el.outerHTML.slice(0, 2000); } catch (e4) {}
     try {
-      window.MdmDevTools.postMessage(JSON.stringify({
+      window.MjrDevTools.postMessage(JSON.stringify({
         kind: 'inspect',
         tag: String(el.tagName || '').toLowerCase(),
         id: el.id || '',
@@ -44,18 +44,18 @@
         style: { color: cs.color, background: cs.backgroundColor, fontSize: cs.fontSize, display: cs.display, position: cs.position }
       }));
     } catch (e5) {}
-    window.__mdmStopInspect();
+    window.__mjrStopInspect();
   };
-  window.__mdmStopInspect = function () {
-    window.__mdmInspectOn = false;
+  window.__mjrStopInspect = function () {
+    window.__mjrInspectOn = false;
     try {
-      document.removeEventListener('mouseover', window.__mdmOver, true);
-      document.removeEventListener('click', window.__mdmPick, true);
+      document.removeEventListener('mouseover', window.__mjrOver, true);
+      document.removeEventListener('click', window.__mjrPick, true);
     } catch (e) {}
     unoutline(current);
     current = null;
   };
-  document.addEventListener('mouseover', window.__mdmOver, true);
-  document.addEventListener('click', window.__mdmPick, true);
+  document.addEventListener('mouseover', window.__mjrOver, true);
+  document.addEventListener('click', window.__mjrPick, true);
   return 'on';
 })()

@@ -1,8 +1,8 @@
 
 (function () {
   'use strict';
-  if (window.__mdmTimerBypass) return;
-  window.__mdmTimerBypass = true;
+  if (window.__mjrTimerBypass) return;
+  window.__mjrTimerBypass = true;
   var MDN_TIMER_MODE = '__TIMER_MODE__'; // 'virtualClock' | 'resolver' | 'both'
   // Default OFF (Ruslim klik Get Link sendiri di halaman web).
   var MDN_AUTO_GET_LINK = __AUTO_GET_LINK__; // true = auto-klik tombol Get Link (default false)
@@ -112,7 +112,7 @@
   }
   function wrap(native, isInterval) {
     return function (fn, delay) {
-      if (window.__mdmTimerFrozen) return 0;
+      if (window.__mjrTimerFrozen) return 0;
       var args = Array.prototype.slice.call(arguments, 2);
       var d = Number(delay) || 0;
       if (!isArmed()) { /* native */ }
@@ -228,7 +228,7 @@
   // per episode, hanya setelah episode timer selesai, dan hanya dalam
   // jendela 60 detik. Berhenti diam-diam kalau tombol tidak muncul.
   // (el.click()), tanpa preventDefault: handler halaman + no-redirect
-  // MDM tetap jalan seperti kalau user mengetuknya sendiri.
+  // MJR tetap jalan seperti kalau user mengetuknya sendiri.
   // v1.0.72: jangan auto-klik selama teks countdown masih terlihat di
   // halaman — klik prematur saat timer masih jalan bisa me-restart /
   // memindah alur halaman, dan countdown setelahnya jalan normal
@@ -281,7 +281,7 @@
     return text;
   }
   document.addEventListener('click', function (ev) {
-    if (window.__mdmTimerFrozen) return;
+    if (window.__mjrTimerFrozen) return;
     if (autoClicking) return; // v1.0.74: klik auto-klik bukan tap user
     var t = ev.target;
     var el = t && t.closest ? t.closest('a[href], button, [role="button"]') : null;
@@ -321,7 +321,7 @@
     if (episodeDone) tryClickGetLink(nativeDateNow());
   }
   function scan() {
-    if (window.__mdmTimerFrozen) { deactivateClock(); return; }
+    if (window.__mjrTimerFrozen) { deactivateClock(); return; }
     try {
       if (!document.body) return;
       healWraps(); // v1.0.71: pulihkan wrapper kalau halaman restore native

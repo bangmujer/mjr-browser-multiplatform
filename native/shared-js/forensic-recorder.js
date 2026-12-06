@@ -1,11 +1,11 @@
 
 (function () {
-  if (window.__mdmForensic) return;
-  window.__mdmForensic = true;
+  if (window.__mjrForensic) return;
+  window.__mjrForensic = true;
   function post(ev) {
     try {
-      MdmLog.postMessage(JSON.stringify(
-        Object.assign({mdmForensic: true, t: Date.now()}, ev)));
+      MjrLog.postMessage(JSON.stringify(
+        Object.assign({mjrForensic: true, t: Date.now()}, ev)));
     } catch (_) {}
   }
   function sniffJwt(s) {
@@ -101,16 +101,16 @@
     var _open = XMLHttpRequest.prototype.open;
     var _send = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.open = function (method, url) {
-      this.__mdm = {method: method, url: url, start: 0};
+      this.__mjr = {method: method, url: url, start: 0};
       return _open.apply(this, arguments);
     };
     XMLHttpRequest.prototype.send = function (body) {
       var x = this;
-      var meta = x.__mdm || {};
+      var meta = x.__mjr || {};
       meta.start = performance.now();
       var done = function () {
         var cn = [];
-        try { cn = cookieNamesOf(x.__mdmFReqHeaders); } catch (_) {}
+        try { cn = cookieNamesOf(x.__mjrFReqHeaders); } catch (_) {}
         var scn = [];
         try { scn = setCookieNamesOf(x.getResponseHeader('Set-Cookie')); } catch (_) {}
         post({kind: 'net', method: meta.method || '?', url: meta.url || '',

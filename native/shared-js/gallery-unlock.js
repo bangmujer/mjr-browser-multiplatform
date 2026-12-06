@@ -1,7 +1,7 @@
 
 (function(){
-if (window.__mdmGalleryUnlock) return;
-window.__mdmGalleryUnlock = true;
+if (window.__mjrGalleryUnlock) return;
+window.__mjrGalleryUnlock = true;
 var COMPRESS = __COMPRESS__;
 function forceImageAccept(input){
   try {
@@ -24,7 +24,7 @@ var origClick = HTMLInputElement.prototype.click;
 HTMLInputElement.prototype.click = function(){
   if(this.type === 'file'){
     forceImageAccept(this);
-    window.__mdmGalleryUnlockCompress = COMPRESS;
+    window.__mjrGalleryUnlockCompress = COMPRESS;
   }
   return origClick.call(this);
 };

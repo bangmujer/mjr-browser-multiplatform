@@ -1,16 +1,16 @@
 /* DevTools bridge (port iOS DevToolsBridge.script, Batch C v0.7.0).
  * Dipasang di setiap halaman (document start): membungkus console +
- * fetch/XHR dan melaporkannya lewat channel MdmDevTools.
+ * fetch/XHR dan melaporkannya lewat channel MjrDevTools.
  * Pesan: {kind:'console', level, text} / {kind:'network', method, url,
  * status, duration, reqHeaders, reqBody, resHeaders, resBody, mime} /
  * {kind:'inspect', tag, id, classes, text, html, rect, style}.
- * Penjaga window.__mdmDevToolsInstalled mencegah bungkus ganda saat
+ * Penjaga window.__mjrDevToolsInstalled mencegah bungkus ganda saat
  * skrip diinjeksikan ulang (navigasi / reload). */
 (function () {
-  if (window.__mdmDevToolsInstalled) return;
-  window.__mdmDevToolsInstalled = true;
+  if (window.__mjrDevToolsInstalled) return;
+  window.__mjrDevToolsInstalled = true;
   function post(msg) {
-    try { window.MdmDevTools.postMessage(JSON.stringify(msg)); } catch (e) {}
+    try { window.MjrDevTools.postMessage(JSON.stringify(msg)); } catch (e) {}
   }
   function fmt(a) {
     try {
@@ -80,16 +80,16 @@
   var origSend = XMLHttpRequest.prototype.send;
   var origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
   XMLHttpRequest.prototype.setRequestHeader = function (k, v) {
-    try { this.__mdmReqHeaders = this.__mdmReqHeaders || {}; this.__mdmReqHeaders[k] = v; } catch (e) {}
+    try { this.__mjrReqHeaders = this.__mjrReqHeaders || {}; this.__mjrReqHeaders[k] = v; } catch (e) {}
     return origSetHeader.apply(this, arguments);
   };
   XMLHttpRequest.prototype.open = function (method, url) {
-    this.__mdmMethod = method; this.__mdmURL = url;
+    this.__mjrMethod = method; this.__mjrURL = url;
     return origOpen.apply(this, arguments);
   };
   XMLHttpRequest.prototype.send = function (body) {
     var xhr = this, start = performance.now();
-    try { xhr.__mdmReqBody = (typeof body === 'string') ? body.slice(0, 4000) : (body ? '[binary]' : ''); } catch (e) {}
+    try { xhr.__mjrReqBody = (typeof body === 'string') ? body.slice(0, 4000) : (body ? '[binary]' : ''); } catch (e) {}
     function done() {
       var resHeaders = {};
       try {
@@ -103,7 +103,7 @@
       try { resBody = String(xhr.responseText || '').slice(0, 20000); } catch (e3) {}
       var mime = '';
       try { mime = xhr.getResponseHeader('Content-Type') || ''; } catch (e4) {}
-      post({ kind: 'network', method: xhr.__mdmMethod || 'GET', url: String(xhr.__mdmURL || ''), status: xhr.status || 0, duration: Math.round(performance.now() - start), reqHeaders: xhr.__mdmReqHeaders || {}, reqBody: xhr.__mdmReqBody || '', resHeaders: resHeaders, resBody: resBody, mime: mime });
+      post({ kind: 'network', method: xhr.__mjrMethod || 'GET', url: String(xhr.__mjrURL || ''), status: xhr.status || 0, duration: Math.round(performance.now() - start), reqHeaders: xhr.__mjrReqHeaders || {}, reqBody: xhr.__mjrReqBody || '', resHeaders: resHeaders, resBody: resBody, mime: mime });
     }
     xhr.addEventListener('load', done);
     xhr.addEventListener('error', done);

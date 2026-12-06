@@ -1,6 +1,6 @@
 (function () {
-  if (window.__mdmPinchZoomInstalled) return;
-  window.__mdmPinchZoomInstalled = true;
+  if (window.__mjrPinchZoomInstalled) return;
+  window.__mjrPinchZoomInstalled = true;
   function fixViewport() {
     var metas = document.querySelectorAll('meta[name="viewport"]');
     for (var i = 0; i < metas.length; i++) {
