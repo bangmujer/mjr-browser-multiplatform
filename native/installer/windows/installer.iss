@@ -1,6 +1,6 @@
 ; MJR Browser — Windows installer (Inno Setup 6).
 ; Native WPF app (v0.4.0): packages the self-contained dotnet publish
-; output of Mdm.Windows (CefSharp + CEF runtime included).
+; output of Mjr.Windows (CefSharp + CEF runtime included).
 ;
 ; Dibangun di CI: iscc native/installer/windows/installer.iss /DMyAppVersion=<ver>
 ;   (versi dibaca dari file VERSION di root repo; tanpa /D, pakai default di bawah)
