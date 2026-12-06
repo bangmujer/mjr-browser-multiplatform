@@ -18,7 +18,7 @@
 
 ## Permissions
 
-- **Android:** internet, foreground service (download notification), storage (download folder), camera + microphone (QR scan, voice input — only when you use them).
+- **Android** (see `android-native/app/src/main/AndroidManifest.xml`): internet, network state, foreground service (download notification), post notifications, camera (QR scan; camera hardware is optional), microphone (voice input, requested at first use), storage (Android 9 and older only, `WRITE_EXTERNAL_STORAGE` max SDK 28).
 - **Desktop:** internet only (plus file access to the download folder).
 
 ## Notes

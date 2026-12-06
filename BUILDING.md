@@ -1,15 +1,17 @@
-# Building — MJR Browser (multiplatform, native v0.4.0)
+# Building — MJR Browser (multiplatform, native)
 
-Flutter was removed in v0.4.0 (slice 6). The three apps are native now:
+The three apps are native:
 
 - **Windows** — C# WPF (.NET 8) + Chromium via CefSharp (`native/src/Mjr.Windows/`)
 - **Linux** — C# GtkSharp (GTK 3) + CEF via CefGlue (`native/src/Mjr.Linux/`), sharing `native/src/Mjr.Core/` with Windows
 - **Android** — Kotlin + system WebView (`android-native/`)
 
+Flutter was removed in v0.4.0. There is no Flutter, Dart, or pubspec in this repository.
+
 ## Requirements
 
 - .NET SDK 8.0.x (`dotnet --version`).
-- JDK 17 + Android SDK (platform-tools + android-35/36 + build-tools 35/36). In this sandbox the system JDK lives at `/usr/local/jdk-17` — Java binaries under `$HOME` have their network blocked; before any Android build, `source ~/development/flutter-env.sh` (sets the JDK path, unsets proxies for Java, and forces IPv6 loopback for the Gradle daemon).
+- JDK 17 + Android SDK (platform-tools + android-35/36 + build-tools 35/36).
 - Linux runtime (to run the GTK app locally): `libgtk-3-dev` and the CEF system libraries (see the `Depends:` line in `native/installer/linux/build-deb.sh`).
 
 ## Build
@@ -35,12 +37,11 @@ bash gradlew assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
 Notes:
 
 - `./gradlew` has no +x bit after a GitHub web-UI upload — always invoke it as `bash gradlew`, in CI and locally.
-- Gradle memory caps live in `/root/.gradle/gradle.properties` (the JVM's user home is `/root`, not `$HOME`) — and `/root` is ephemeral across VM replacements, so re-create the file before the next Android build if it is gone.
-- The shared userscripts live in `native/shared-js/` (13 `.js` files, plain JavaScript — they used to be extracted from the Flutter Dart sources by `tools/extract-shared-js.py`, which is gone with Flutter; the `.js` files are the source of truth now).
+- The shared userscripts live in `native/shared-js/` (22 `.js` files, plain JavaScript). They are the source of truth: Windows and Linux copy them into the build output, Android copies them into generated assets at build time (`build/generated/mjr-js`). Edit the `.js` files directly; there is no extraction step anymore (the old `tools/extract-shared-js.py` was deleted with Flutter).
 
 ## Versioning
 
-The version lives in the `VERSION` file at the repo root (`0.4.0`). The CI publish job reads it, creates the `vX.Y.Z` release, and updates `latest`. A version with a hyphen suffix (`0.4.0-beta.1`) is published as a pre-release. The Android `versionName` in `android-native/app/build.gradle.kts` must match.
+The version lives in the `VERSION` file at the repo root (currently `0.8.1`). The CI publish job reads it, creates the `vX.Y.Z` release, and updates `latest`. A version with a hyphen suffix (`0.8.1-beta.1`) is published as a pre-release. The Android `versionName` in `android-native/app/build.gradle.kts` must match.
 
 ## Release body
 
