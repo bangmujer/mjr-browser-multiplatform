@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- CefSharp wajib x64 (bukan AnyCPU) -->
+    <PlatformTarget>x64</PlatformTarget>
+    <!-- Build Windows dari Linux (sandbox/CI): butuh flag ini -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>MJRBrowser</AssemblyName>
+    <RootNamespace>Mjr.Windows</RootNamespace>
+    <Version>0.4.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mjr.Core\Mjr.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CefSharp.Wpf.NETCore" Version="156.0.300" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared browser JS (satu sumber di native/shared-js) — dicopy ke output -->
+    <Content Include="..\..\shared-js\*.js" Link="shared-js\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>
