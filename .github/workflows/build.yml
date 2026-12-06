@@ -21,8 +21,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
-      - run: dotnet build native/Mdm.sln -c Release --nologo
-      - run: dotnet publish native/src/Mdm.Windows/Mdm.Windows.csproj -c Release -r win-x64 --self-contained true -o publish-windows-native --nologo
+      - run: dotnet build native/Mjr.sln -c Release --nologo
+      - run: dotnet publish native/src/Mjr.Windows/Mjr.Windows.csproj -c Release -r win-x64 --self-contained true -o publish-windows-native --nologo
       - run: choco install innosetup -y
       - run: |
           $ver = (Get-Content VERSION -Raw).Trim()
@@ -39,8 +39,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
-      - run: dotnet build native/src/Mdm.Linux/Mdm.Linux.csproj -c Release --nologo
-      - run: dotnet publish native/src/Mdm.Linux/Mdm.Linux.csproj -c Release -r linux-x64 --self-contained true -o publish-linux-native --nologo
+      - run: dotnet build native/src/Mjr.Linux/Mjr.Linux.csproj -c Release --nologo
+      - run: dotnet publish native/src/Mjr.Linux/Mjr.Linux.csproj -c Release -r linux-x64 --self-contained true -o publish-linux-native --nologo
       - run: bash native/installer/linux/build-deb.sh publish-linux-native "$(cat VERSION | tr -d '[:space:]')" MJRBrowser-linux.deb
       - uses: actions/upload-artifact@v4
         with:
@@ -125,3 +125,9 @@ jobs:
             dist/MJRBrowser.apk
             dist/MJRBrowser-Windows-Setup.exe
             dist/MJRBrowser-linux.deb
+      # action-gh-release memperbarui rilis `latest` tapi TIDAK memindahkan
+      # tag git `latest` (tag sempat basi di v0.1.1) — pindahkan manual.
+      - name: Move latest tag to this release
+        run: |
+          git tag -f latest ${{ github.sha }}
+          git push -f origin refs/tags/latest
