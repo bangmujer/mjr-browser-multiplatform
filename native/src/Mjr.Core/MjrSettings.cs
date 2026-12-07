@@ -39,6 +39,9 @@ public sealed class MjrSettings
     /// <summary>Mode agen AI (v0.6.0, port iOS; default mati — alat hanya jalan dengan persetujuan per panggilan).</summary>
     public bool AiAgentEnabled { get; set; }
 
+    /// <summary>Gestur sentuh (v0.8.2, port iOS gestureEdgeSwipe): geser tepi back/forward + tarik refresh di Android. Default nyala; di desktop tidak berpengaruh (Chromium mengatur navigasi sentuh sendiri).</summary>
+    public bool GesturesEnabled { get; set; } = true;
+
     /// <summary>Mesin pencari halaman awal (v0.7.0, port iOS SearchEngine; default Google).</summary>
     public string SearchEngine { get; set; } = "Google";
     /// <summary>Zoom per situs (v0.7.0, port iOS siteZoom): host bersih → skala, 1.0 = 100%.</summary>
