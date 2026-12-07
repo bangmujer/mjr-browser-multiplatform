@@ -1,5 +1,15 @@
 # Changelog — MJR Browser (multiplatform)
 
+## 0.8.2
+
+### Added
+- **Pintasan keyboard (parity iOS Cmd+ → Ctrl+ di Windows/Linux, keyboard eksternal di Android)**: Ctrl+T tab baru, Ctrl+W tutup tab, Ctrl+Shift+T buka tab yang ditutup, Ctrl+Shift+N tab incognito, Ctrl+N unduhan baru, Ctrl+R reload, Ctrl+Shift+R hard reload (tanpa cache), Ctrl+L fokus address bar, Ctrl+F cari di halaman, Ctrl+D bookmark, Ctrl+P cetak, Ctrl+[ / Ctrl+] back/forward (juga Alt+Panah), Ctrl+J unduhan, Ctrl+, pengaturan, Ctrl+-/=/0 zoom, Ctrl+1–5 pindah tab, Ctrl+Alt+Panah tab sebelum/berikut, F12 / Ctrl+Shift+I/C DevTools. Pemetaan tunggal di `Mjr.Core.KeyboardShortcuts` (diuji harness, 27 cek) + cerminan Kotlin `KeyboardShortcuts` (diuji `V082Test`).
+- **Gestur Android (parity iOS)**: geser tepi kiri/kanan untuk back/forward (ala `allowsBackForwardNavigationGestures`), tarik refresh (`SwipeRefreshLayout`), tombol reload baru (klik = reload, tahan = hard reload), tahan tombol back = daftar riwayat mundur, tombol kembali sistem = mundur di WebView. Saklar di Tools → Pengaturan → Gestur (default nyala, port iOS `gestureEdgeSwipe`); tersimpan di backup settings.
+- **Perbaikan**: Ctrl+Shift+T/N di Linux kini benar-benar jalan — sebelumnya cabang `Gdk.Key.t`/`n` + Shift tidak pernah kena karena keyval GDK berubah dengan Shift (T/N kapital); pemetaan baru menormalisasi keyval dulu.
+
+### Notes
+- **Desktop tidak punya gestur tepi**: navigasi sentuh di Windows/Linux ditangani Chromium sendiri; saklar Gestur hanya berpengaruh di Android. Sidebar (Cmd+Shift+B di Mac) tidak di-port: multiplatform desktop tidak punya sidebar ala Floating Chrome Mac. Geser pill bawah untuk pindah tab (masih dikerjakan di iOS) belum di-port.
+
 ## 0.8.1
 
 ### Changed
