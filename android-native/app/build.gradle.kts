@@ -12,7 +12,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 1
-        versionName = "0.8.1"
+        versionName = "0.8.2"
     }
 
     buildTypes {
@@ -47,6 +47,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+    // v0.8.2: tarik refresh (SwipeRefreshLayout membungkus WebView).
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.webkit:webkit:1.12.1")
     // Slice 5: SecretStore (EncryptedSharedPreferences), QR (zxing-core
