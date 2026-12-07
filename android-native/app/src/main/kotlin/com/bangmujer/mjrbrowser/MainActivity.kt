@@ -1,6 +1,7 @@
 package com.bangmujer.mjrbrowser
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -36,6 +37,21 @@ class MainActivity : AppCompatActivity() {
             showTab(item.itemId)
             true
         }
+    }
+
+    /**
+     * Pintasan keyboard eksternal (v0.8.2, parity iOS Cmd+ → Ctrl+):
+     * diteruskan ke BrowserFragment apa pun tab bawah yang aktif.
+     * Ctrl+A/C/V/X dll. tidak dipetakan → jalan normal di kolom teks.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val match = KeyboardShortcuts.resolveKeyCode(
+                event.keyCode, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed
+            )
+            if (match != null) return browserFragment()?.handleShortcut(match) ?: false
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun createTab(id: Int): Fragment = when (id) {

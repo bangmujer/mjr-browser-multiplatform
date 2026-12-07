@@ -2,13 +2,17 @@ package com.bangmujer.mjrbrowser
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.Context
 import android.os.Bundle
 import android.os.Looper
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ArrayAdapter
@@ -16,6 +20,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.Fragment
 import com.bangmujer.mjrbrowser.databinding.FragmentBrowserBinding
 import java.util.UUID
@@ -55,6 +61,9 @@ class BrowserFragment : Fragment() {
     private var activeTab: BrowserTab? = null
     private lateinit var interceptRules: InterceptRuleStore
     private var findText = ""
+    // v0.8.2: gestur — tombol kembali sistem + hard reload tertunda.
+    private var backPressedCallback: OnBackPressedCallback? = null
+    private var hardReloadPending = false
     // v0.7.0: halaman awal — mode edit favorit + tampilkan semua favorit.
     private var editingFavorites = false
     private var showAllFavorites = false
@@ -141,7 +150,17 @@ class BrowserFragment : Fragment() {
                     it.isStartPage = false
                 }
                 showStartPage(false)
-                // v0.6.0: terapkan pengaturan situs untuk host ini.
+                // v0.8.2: hard reload selesai → kembalikan mode cache normal
+                // (incognito tetap tanpa cache) + hentikan indikator tarik refresh.
+                if (hardReloadPending) {
+                    hardReloadPending = false
+                    binding.webView.settings.cacheMode =
+                        if (activeTab?.isIncognito == true) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+                }
+                binding.refreshLayout?.isRefreshing = false
+                backPressedCallback?.isEnabled =
+                    binding.webView.visibility == View.VISIBLE && binding.webView.canGoBack()
+                // v0.7.0: terapkan pengaturan situs untuk host ini.
                 applySiteSettingsFor(url)
                 // v0.7.0: terapkan zoom per situs + perbaikan viewport pinch-zoom
                 // + catat riwayat browser (bukan tab incognito).
@@ -207,6 +226,19 @@ class BrowserFragment : Fragment() {
         }
         binding.backButton.setOnClickListener { if (webView.canGoBack()) webView.goBack() }
         binding.forwardButton.setOnClickListener { if (webView.canGoForward()) webView.goForward() }
+        // --- Gestur (v0.8.2, parity iOS) ---
+        // Tombol reload: klik = reload, tahan = hard reload (tanpa cache).
+        binding.reloadButton.setOnClickListener { webView.reload() }
+        binding.reloadButton.setOnLongClickListener { hardReload(); true }
+        // Tahan tombol back = daftar riwayat mundur (ala iOS long-press back).
+        binding.backButton.setOnLongClickListener { showBackHistory(); true }
+        // Tarik refresh: SwipeRefreshLayout membungkus WebView di layout.
+        binding.refreshLayout?.let { swipe ->
+            swipe.isEnabled = MjrSettings(requireContext()).gesturesEnabled
+            swipe.setOnRefreshListener { webView.reload() }
+        }
+        setupEdgeSwipe()
+        setupBackPressed()
         binding.addressBar.setOnEditorActionListener { _, _, _ -> navigate(); true }
         if (savedInstanceState == null) {
             val tab = BrowserTab(UUID.randomUUID().toString(), "Tab baru", "", null, isStartPage = true)
@@ -488,9 +520,176 @@ class BrowserFragment : Fragment() {
     private fun showStartPage(show: Boolean) {
         _binding?.let {
             it.startPageScroll.visibility = if (show) View.VISIBLE else View.GONE
+            it.refreshLayout?.visibility = if (show) View.GONE else View.VISIBLE
             it.webView.visibility = if (show) View.GONE else View.VISIBLE
+            backPressedCallback?.isEnabled = !show && it.webView.canGoBack()
             if (show) buildStartPage()
         }
+    }
+
+    // --- Gestur + pintasan keyboard (v0.8.2, parity iOS) ---
+
+    /**
+     * Dispatcher pintasan keyboard eksternal (dipanggil MainActivity).
+     * Mengembalikan true kalau aksi ditangani.
+     */
+    fun handleShortcut(match: ShortcutMatch): Boolean {
+        val webView = _binding?.webView ?: return false
+        when (match.action) {
+            ShortcutAction.NewTab -> newTab()
+            ShortcutAction.CloseTab -> activeTab?.let { closeTab(it) }
+            ShortcutAction.ReopenClosedTab -> reopenClosedTab()
+            ShortcutAction.NewIncognitoTab -> newTab(incognito = true)
+            ShortcutAction.NewDownload -> (activity as? MainActivity)?.navigateToDownloadsAndFocusLink()
+            ShortcutAction.Reload -> webView.reload()
+            ShortcutAction.HardReload -> hardReload()
+            ShortcutAction.FocusAddress -> focusAddressBar()
+            ShortcutAction.Find -> showFindBar()
+            ShortcutAction.Bookmark -> addBookmark()
+            ShortcutAction.Print -> printPage()
+            ShortcutAction.GoBack -> if (webView.canGoBack()) webView.goBack()
+            ShortcutAction.GoForward -> if (webView.canGoForward()) webView.goForward()
+            ShortcutAction.Downloads -> (activity as? MainActivity)?.navigateToDownloads()
+            ShortcutAction.Settings -> (activity as? MainActivity)?.navigateToTools()
+            ShortcutAction.ZoomIn -> adjustZoom(SiteZoom.STEP)
+            ShortcutAction.ZoomOut -> adjustZoom(-SiteZoom.STEP)
+            ShortcutAction.ZoomReset -> setZoomScale(1.0)
+            ShortcutAction.ToggleDevTools -> (activity as? MainActivity)?.openTool(DevToolsFragment(), "devtools")
+            ShortcutAction.PrevTab -> switchTabRelative(-1)
+            ShortcutAction.NextTab -> switchTabRelative(1)
+            ShortcutAction.SwitchTab -> {
+                val t = tabs.getOrNull(match.tabIndex - 1)
+                if (t != null) switchTab(t)
+            }
+        }
+        return true
+    }
+
+    /** Muat ulang tanpa cache (Ctrl+Shift+R / tahan tombol reload). */
+    private fun hardReload() {
+        hardReloadPending = true
+        binding.webView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        binding.webView.reload()
+    }
+
+    /** Fokus address bar + pilih semua teks + tampilkan keyboard (Ctrl+L). */
+    private fun focusAddressBar() {
+        (activity as? MainActivity)?.navigateToBrowser()
+        binding.addressBar.requestFocus()
+        binding.addressBar.selectAll()
+        val imm = requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(binding.addressBar, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    /** Zoom per situs untuk tab aktif (pola sama seperti dialog pengaturan situs). */
+    private fun adjustZoom(delta: Double) {
+        val url = activeTab?.url ?: return
+        val host = SiteSettingsStore.hostOf(url) ?: return
+        val settings = MjrSettings(requireContext())
+        val map = SiteZoom.mapFromJson(settings.siteZoomJson)
+        setZoomScale(SiteZoom.adjust(SiteZoom.zoomScaleFor(host, map), delta))
+    }
+
+    private fun setZoomScale(scale: Double) {
+        val url = activeTab?.url ?: return
+        val host = SiteSettingsStore.hostOf(url) ?: return
+        val settings = MjrSettings(requireContext())
+        val map = SiteZoom.mapFromJson(settings.siteZoomJson)
+        val clean = SiteZoom.cleanHost(host)
+        if (scale == 1.0) map.remove(clean) else map[clean] = scale
+        settings.siteZoomJson = SiteZoom.mapToJson(map)
+        applyZoomFor(url)
+    }
+
+    /** Pindah tab aktif maju/mundur (parity iOS Cmd+Option+Panah → Ctrl+Alt+Panah). */
+    private fun switchTabRelative(delta: Int) {
+        if (tabs.isEmpty() || activeTab == null) return
+        val idx = (tabs.indexOf(activeTab) + delta + tabs.size) % tabs.size
+        switchTab(tabs[idx])
+    }
+
+    /**
+     * Geser tepi back/forward (parity iOS allowsBackForwardNavigationGestures):
+     * geser mulai dari tepi kiri/kanan layar, dominan horizontal.
+     * Tidak mengganggu scroll halaman: gerakan vertikal / dari tengah layar
+     * diteruskan ke WebView seperti biasa.
+     */
+    private fun setupEdgeSwipe() {
+        val webView = binding.webView
+        val density = resources.displayMetrics.density
+        val edgePx = 48f * density
+        val detectPx = 24f * density
+        val minDxPx = 100f * density
+        var downX = 0f
+        var downY = 0f
+        var swiping = false
+        webView.setOnTouchListener { _, event ->
+            if (!MjrSettings(requireContext()).gesturesEnabled) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x; downY = event.y; swiping = false; false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!swiping) {
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        swiping = kotlin.math.abs(dx) > kotlin.math.abs(dy) * 2f
+                            && kotlin.math.abs(dx) > detectPx
+                            && (downX <= edgePx || downX >= webView.width - edgePx)
+                    }
+                    swiping
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!swiping) return@setOnTouchListener false
+                    swiping = false
+                    val dir = EdgeSwipe.resolve(
+                        downX, webView.width.toFloat(),
+                        event.x - downX, event.y - downY, edgePx, minDxPx
+                    )
+                    when (dir) {
+                        EdgeSwipe.Direction.Back -> if (webView.canGoBack()) webView.goBack()
+                        EdgeSwipe.Direction.Forward -> if (webView.canGoForward()) webView.goForward()
+                        null -> { }
+                    }
+                    dir != null
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    swiping = false; false
+                }
+                else -> false
+            }
+        }
+    }
+
+    /** Tombol kembali sistem = mundur di WebView (standar browser Android). */
+    private fun setupBackPressed() {
+        val callback = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                val wv = _binding?.webView ?: return
+                if (wv.visibility == View.VISIBLE && wv.canGoBack()) wv.goBack()
+                else {
+                    isEnabled = false
+                    requireActivity().onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        }
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
+        backPressedCallback = callback
+    }
+
+    /** Tahan tombol back = pilih halaman dari riwayat mundur (ala iOS long-press back). */
+    private fun showBackHistory() {
+        val list = binding.webView.copyBackForwardList()
+        if (list.currentIndex <= 0) {
+            Toast.makeText(requireContext(), "Tidak ada riwayat mundur.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val items = (list.currentIndex - 1 downTo 0).map { list.getItemAtIndex(it) }
+        val titles = items.map { it.title?.takeIf { t -> t.isNotBlank() } ?: it.url }.toTypedArray()
+        AlertDialog.Builder(requireContext())
+            .setTitle("Riwayat mundur")
+            .setItems(titles) { _, which -> binding.webView.loadUrl(items[which].url) }
+            .show()
     }
 
     private fun reopenClosedTab() {

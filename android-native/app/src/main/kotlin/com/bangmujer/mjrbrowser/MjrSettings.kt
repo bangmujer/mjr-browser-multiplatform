@@ -134,6 +134,11 @@ class MjrSettings(context: Context) {
         set(v) = prefs.edit().putString("site_settings", v).apply()
 
     /** Mesin pencari halaman awal (v0.7.0, port iOS SearchEngine; default Google). */
+    /** Gestur sentuh (v0.8.2, port iOS gestureEdgeSwipe): geser tepi back/forward + tarik refresh. */
+    var gesturesEnabled: Boolean
+        get() = prefs.getBoolean("gestures_enabled", true)
+        set(v) = prefs.edit().putBoolean("gestures_enabled", v).apply()
+
     var searchEngine: String
         get() = prefs.getString("search_engine", "Google") ?: "Google"
         set(v) = prefs.edit().putString("search_engine", v).apply()
@@ -211,6 +216,7 @@ class MjrSettings(context: Context) {
         o.put("tabGroupAssignmentsJson", tabGroupAssignmentsJson)
         o.put("siteSettingsJson", siteSettingsJson)
         o.put("searchEngine", searchEngine)
+        o.put("gesturesEnabled", gesturesEnabled)
         o.put("siteZoomJson", siteZoomJson)
         o.put("bookmarksJson", bookmarksJson)
         o.put("startPageSectionsJson", startPageSectionsJson)
@@ -265,6 +271,7 @@ class MjrSettings(context: Context) {
         if (o.has("tabGroupAssignmentsJson")) tabGroupAssignmentsJson = o.optString("tabGroupAssignmentsJson")
         if (o.has("siteSettingsJson")) siteSettingsJson = o.optString("siteSettingsJson")
         if (o.has("searchEngine")) searchEngine = o.optString("searchEngine")
+        if (o.has("gesturesEnabled")) gesturesEnabled = o.optBoolean("gesturesEnabled", true)
         if (o.has("siteZoomJson")) siteZoomJson = o.optString("siteZoomJson")
         if (o.has("bookmarksJson")) bookmarksJson = o.optString("bookmarksJson")
         if (o.has("startPageSectionsJson")) startPageSectionsJson = o.optString("startPageSectionsJson")

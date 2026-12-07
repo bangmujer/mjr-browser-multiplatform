@@ -129,9 +129,17 @@ class ToolsFragment : Fragment() {
             debridInputs[service] = input
             binding.debridKeysContainer.addView(input)
         }
+        // v0.8.2: gestur (parity iOS) — geser tepi back/forward + tarik refresh.
+        val gestureCheck = android.widget.CheckBox(requireContext()).apply {
+            text = "Gestur (geser tepi untuk back/forward, tarik untuk refresh)"
+            isChecked = settings.gesturesEnabled
+        }
+        val saveParent = binding.saveSettingsButton.parent as android.view.ViewGroup
+        saveParent.addView(gestureCheck, saveParent.indexOfChild(binding.saveSettingsButton))
         binding.saveSettingsButton.setOnClickListener {
             settings.teraboxNdus = binding.ndusInput.text.toString().trim().ifEmpty { null }
             settings.cobaltInstance = binding.cobaltInput.text.toString().trim().ifEmpty { "api.cobalt.tools" }
+            settings.gesturesEnabled = gestureCheck.isChecked
             for ((service, input) in debridInputs) {
                 settings.setDebridKey(service, input.text.toString().trim().ifEmpty { null })
             }
