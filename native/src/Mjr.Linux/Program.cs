@@ -677,18 +677,20 @@ public sealed class MainWindow : Window
         DeleteEvent += (_, _) => Application.Quit();
         KeyPressEvent += (_, e) =>
         {
-            if (e.Event.Key == Gdk.Key.F12) { ToggleDevTools(); return; }
-            var ctrl = (e.Event.State & Gdk.ModifierType.ControlMask) != 0;
-            var shift = (e.Event.State & Gdk.ModifierType.ShiftMask) != 0;
-            if (!ctrl) return;
-            if (e.Event.Key == Gdk.Key.t && !shift) NewTab();
-            else if (e.Event.Key == Gdk.Key.t && shift) ReopenClosedTab();
-            else if (e.Event.Key == Gdk.Key.n && shift) NewTab(incognito: true);
-            else if (e.Event.Key == Gdk.Key.f && !shift) ShowFindBar();
-            else if (e.Event.Key == Gdk.Key.p && !shift) PrintPage();
-            else if (e.Event.Key == Gdk.Key.w && !shift && _activeBrowserTab != null) CloseTab(_activeBrowserTab);
-            else if ((e.Event.Key == Gdk.Key.i || e.Event.Key == Gdk.Key.I) && shift) ToggleDevTools();
-            else if ((e.Event.Key == Gdk.Key.c || e.Event.Key == Gdk.Key.C) && shift) ToggleDevTools();
+            // v0.8.2: pintasan lewat pemetaan bersama (Mjr.Core.KeyboardShortcuts).
+            // Render off-screen: tombol masuk lewat Gtk dulu (view meneruskan
+            // ke CEF), jadi handler jendela ini melihat semua tombol — tidak
+            // perlu CefKeyboardHandler (yang malah bikin dobel).
+            // Perhatian: keyval GDK berubah dengan Shift (t vs T) — normalisasi
+            // di NormalizeGdkKey, jangan bandingkan Gdk.Key mentah.
+            var key = NormalizeGdkKey((uint)e.Event.Key);
+            if (key == null) return;
+            var match = KeyboardShortcuts.Resolve(
+                (e.Event.State & Gdk.ModifierType.ControlMask) != 0,
+                (e.Event.State & Gdk.ModifierType.ShiftMask) != 0,
+                (e.Event.State & Gdk.ModifierType.Mod1Mask) != 0,
+                key);
+            if (match != null) HandleShortcut(match.Value);
         };
         RefreshDownloads();
         RefreshHistory();
@@ -1492,6 +1494,78 @@ public sealed class MainWindow : Window
             _ = tab.View.EvalAsync(SiteZoom.PinchZoomScript);
         }
         catch { }
+    }
+
+    /// <summary>Keyval GDK → nama kunci ternormalisasi (v0.8.2; keyval = keysym X11).</summary>
+    private static string? NormalizeGdkKey(uint kv) => kv switch
+    {
+        >= 0x61 and <= 0x7a => ((char)kv).ToString(), // a-z
+        >= 0x41 and <= 0x5a => char.ToLowerInvariant((char)kv).ToString(), // A-Z (Shift ditekan)
+        >= 0x30 and <= 0x39 => ((char)kv).ToString(), // 0-9
+        0x5b => "[", 0x5d => "]", 0x2c => ",", 0x2d => "-", 0x3d => "=",
+        0xff51 => "left", 0xff53 => "right", 0xffc9 => "f12",
+        _ => null,
+    };
+
+    /// <summary>Dispatcher pintasan keyboard (v0.8.2, parity iOS Cmd+ → Ctrl+).</summary>
+    private void HandleShortcut(ShortcutMatch match)
+    {
+        switch (match.Action)
+        {
+            case ShortcutAction.NewTab: NewTab(); break;
+            case ShortcutAction.CloseTab: if (_activeBrowserTab != null) CloseTab(_activeBrowserTab); break;
+            case ShortcutAction.ReopenClosedTab: ReopenClosedTab(); break;
+            case ShortcutAction.NewIncognitoTab: NewTab(incognito: true); break;
+            case ShortcutAction.NewDownload: ShowDownloadsWithLinkFocus(); break;
+            case ShortcutAction.Reload: ActiveBrowserView.Reload(); break;
+            case ShortcutAction.HardReload: ActiveBrowserView.ReloadIgnoreCache(); break;
+            case ShortcutAction.FocusAddress: _addressEntry.GrabFocus(); _addressEntry.SelectRegion(0, -1); break;
+            case ShortcutAction.Find: ShowFindBar(); break;
+            case ShortcutAction.Bookmark: AddBookmark(); break;
+            case ShortcutAction.Print: PrintPage(); break;
+            case ShortcutAction.GoBack: ActiveBrowserView.GoBack(); break;
+            case ShortcutAction.GoForward: ActiveBrowserView.GoForward(); break;
+            case ShortcutAction.Downloads: _notebook.CurrentPage = 1; break;
+            case ShortcutAction.Settings: ShowSettings(); break;
+            case ShortcutAction.ZoomIn: AdjustZoom(SiteZoom.Step); break;
+            case ShortcutAction.ZoomOut: AdjustZoom(-SiteZoom.Step); break;
+            case ShortcutAction.ZoomReset: SetZoomScale(1.0); break;
+            case ShortcutAction.ToggleDevTools: ToggleDevTools(); break;
+            case ShortcutAction.PrevTab: SwitchTabRelative(-1); break;
+            case ShortcutAction.NextTab: SwitchTabRelative(1); break;
+            case ShortcutAction.SwitchTab:
+                if (match.TabIndex >= 1 && match.TabIndex <= _browserTabs.Count) ActivateBrowserTab(_browserTabs[match.TabIndex - 1]);
+                break;
+        }
+    }
+
+    /// <summary>Zoom per situs untuk tab aktif (v0.8.2; pola sama seperti dialog zoom situs).</summary>
+    private void AdjustZoom(double delta)
+    {
+        if (_activeBrowserTab == null) return;
+        var host = SiteSettingsStore.HostOf(_activeBrowserTab.Url);
+        if (string.IsNullOrWhiteSpace(host)) return;
+        SetZoomScale(SiteZoom.Adjust(SiteZoom.ZoomScaleFor(host, MjrSettings.Load().SiteZoom), delta));
+    }
+
+    private void SetZoomScale(double scale)
+    {
+        if (_activeBrowserTab == null) return;
+        var host = SiteSettingsStore.HostOf(_activeBrowserTab.Url);
+        if (string.IsNullOrWhiteSpace(host)) return;
+        var s = MjrSettings.Load();
+        if (scale == 1.0) s.SiteZoom.Remove(SiteZoom.CleanHost(host));
+        else s.SiteZoom[SiteZoom.CleanHost(host)] = scale;
+        s.Save();
+        ApplyZoom(_activeBrowserTab);
+    }
+
+    /// <summary>Pindah tab aktif maju/mundur (v0.8.2, parity iOS Cmd+Option+Panah).</summary>
+    private void SwitchTabRelative(int delta)
+    {
+        if (_browserTabs.Count == 0 || _activeBrowserTab == null) return;
+        var idx = (_browserTabs.IndexOf(_activeBrowserTab) + delta + _browserTabs.Count) % _browserTabs.Count;
+        ActivateBrowserTab(_browserTabs[idx]);
     }
 
     // --- Halaman awal native (v0.7.0, port iOS StartPageView + ReadingListView) ---

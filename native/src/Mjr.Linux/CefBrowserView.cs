@@ -111,6 +111,8 @@ public sealed class CefBrowserView : DrawingArea
     public void GoBack() { if (_browser?.CanGoBack == true) _browser.GoBack(); }
     public void GoForward() { if (_browser?.CanGoForward == true) _browser.GoForward(); }
     public void Reload() => _browser?.Reload();
+    /// <summary>Hard reload: muat ulang tanpa cache (v0.8.2, Ctrl+Shift+R).</summary>
+    public void ReloadIgnoreCache() => _browser?.ReloadIgnoreCache();
     /// <summary>Cetak halaman (v0.7.0, port iOS printCurrentPage): dialog cetak sistem.</summary>
     public void Print() => _browser?.GetHost().Print();
 
