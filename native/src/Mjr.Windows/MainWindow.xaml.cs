@@ -119,6 +119,9 @@ public partial class MainWindow : Window
         {
             browser = new ChromiumWebBrowser();
         }
+        // v0.8.2: tangkap Ctrl+ saat fokus di halaman (OnKeyDown WPF tidak
+        // menerima tombol saat CEF fokus — lihat MjrKeyboardHandler).
+        browser.KeyboardHandler = new MjrKeyboardHandler(this);
         var bridge = new BrowserBridge(browser);
         var tab = new BrowserTab { Id = Guid.NewGuid(), Browser = browser, Bridge = bridge, IsIncognito = incognito, GroupId = groupId, IsStartPage = url == null };
         bridge.Scope = tab.Id.ToString();
@@ -352,24 +355,99 @@ public partial class MainWindow : Window
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (e.Key == Key.F12) { ToggleDevTools(); e.Handled = true; }
-        else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && (e.Key == Key.I || e.Key == Key.C)) { ToggleDevTools(); e.Handled = true; }
-        else if (Keyboard.Modifiers == ModifierKeys.Control)
+        // v0.8.2: pintasan lewat pemetaan bersama (Mjr.Core.KeyboardShortcuts).
+        // Berfungsi saat fokus di kontrol WPF (address bar, find bar, dll);
+        // saat fokus di halaman, MjrKeyboardHandler (CEF) yang menangkap.
+        var key = NormalizeWpfKey(e.Key);
+        if (key != null)
         {
-            if (e.Key == Key.T) { NewTab(); e.Handled = true; }
-            else if (e.Key == Key.W && _activeTab != null) { CloseTab(_activeTab); e.Handled = true; }
-            else if (e.Key == Key.F) { ShowFindBar(); e.Handled = true; }
-            else if (e.Key == Key.P) { Print_Click(this, new RoutedEventArgs()); e.Handled = true; }
+            var mods = Keyboard.Modifiers;
+            var match = KeyboardShortcuts.Resolve(
+                (mods & ModifierKeys.Control) != 0,
+                (mods & ModifierKeys.Shift) != 0,
+                (mods & ModifierKeys.Alt) != 0,
+                key);
+            if (match != null) { e.Handled = HandleShortcut(match.Value); }
         }
-        else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.T)
+        if (!e.Handled) base.OnKeyDown(e);
+    }
+
+    /// <summary>WPF Key → nama kunci ternormalisasi (sama seperti KeyboardShortcuts.Resolve).</summary>
+    private static string? NormalizeWpfKey(Key key) => key switch
+    {
+        Key.T => "t", Key.W => "w", Key.R => "r", Key.L => "l", Key.F => "f",
+        Key.D => "d", Key.P => "p", Key.N => "n", Key.J => "j", Key.I => "i", Key.C => "c",
+        Key.D0 => "0", Key.D1 => "1", Key.D2 => "2", Key.D3 => "3", Key.D4 => "4", Key.D5 => "5",
+        Key.OemOpenBrackets => "[", Key.OemCloseBrackets => "]", Key.OemComma => ",",
+        Key.OemMinus => "-", Key.OemPlus => "=",
+        Key.Left => "left", Key.Right => "right", Key.F12 => "f12",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Dispatcher pintasan keyboard (v0.8.2): dipakai OnKeyDown WPF +
+    /// MjrKeyboardHandler CEF. Dipanggil dari thread CEF — marshal ke UI.
+    /// </summary>
+    internal bool HandleShortcut(ShortcutMatch match)
+    {
+        if (!Dispatcher.CheckAccess()) return Dispatcher.Invoke(() => HandleShortcut(match));
+        switch (match.Action)
         {
-            ReopenClosedTab(); e.Handled = true;
+            case ShortcutAction.NewTab: NewTab(); return true;
+            case ShortcutAction.CloseTab: if (_activeTab != null) CloseTab(_activeTab); return true;
+            case ShortcutAction.ReopenClosedTab: ReopenClosedTab(); return true;
+            case ShortcutAction.NewIncognitoTab: NewTab(incognito: true); return true;
+            case ShortcutAction.NewDownload: ShowDownloadsWithLinkFocus(); return true;
+            case ShortcutAction.Reload: ActiveBrowser.Reload(); return true;
+            case ShortcutAction.HardReload: ActiveBrowser.Reload(ignoreCache: true); return true;
+            case ShortcutAction.FocusAddress: AddressBox.Focus(); AddressBox.SelectAll(); return true;
+            case ShortcutAction.Find: ShowFindBar(); return true;
+            case ShortcutAction.Bookmark: Bookmark_Click(this, new RoutedEventArgs()); return true;
+            case ShortcutAction.Print: Print_Click(this, new RoutedEventArgs()); return true;
+            case ShortcutAction.GoBack: if (ActiveBrowser.CanGoBack) ActiveBrowser.Back(); return true;
+            case ShortcutAction.GoForward: if (ActiveBrowser.CanGoForward) ActiveBrowser.Forward(); return true;
+            case ShortcutAction.Downloads: ShowPage("Downloads"); return true;
+            case ShortcutAction.Settings: Settings_Click(this, new RoutedEventArgs()); return true;
+            case ShortcutAction.ZoomIn: AdjustZoom(SiteZoom.Step); return true;
+            case ShortcutAction.ZoomOut: AdjustZoom(-SiteZoom.Step); return true;
+            case ShortcutAction.ZoomReset: SetZoomScale(1.0); return true;
+            case ShortcutAction.ToggleDevTools: ToggleDevTools(); return true;
+            case ShortcutAction.PrevTab: SwitchTabRelative(-1); return true;
+            case ShortcutAction.NextTab: SwitchTabRelative(1); return true;
+            case ShortcutAction.SwitchTab:
+                if (match.TabIndex >= 1 && match.TabIndex <= _tabs.Count) ActivateTab(_tabs[match.TabIndex - 1]);
+                return true;
+            default: return false;
         }
-        else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.N)
-        {
-            NewTab(incognito: true); e.Handled = true;
-        }
-        base.OnKeyDown(e);
+    }
+
+    /// <summary>Zoom per situs untuk tab aktif (v0.8.2; pola sama seperti dialog zoom situs).</summary>
+    private void AdjustZoom(double delta)
+    {
+        if (_activeTab == null) return;
+        var host = SiteSettingsStore.HostOf(_activeTab.Browser.Address);
+        if (string.IsNullOrWhiteSpace(host)) return;
+        SetZoomScale(SiteZoom.Adjust(SiteZoom.ZoomScaleFor(host, MjrSettings.Load().SiteZoom), delta));
+    }
+
+    private void SetZoomScale(double scale)
+    {
+        if (_activeTab == null) return;
+        var host = SiteSettingsStore.HostOf(_activeTab.Browser.Address);
+        if (string.IsNullOrWhiteSpace(host)) return;
+        var s = MjrSettings.Load();
+        if (scale == 1.0) s.SiteZoom.Remove(SiteZoom.CleanHost(host));
+        else s.SiteZoom[SiteZoom.CleanHost(host)] = scale;
+        s.Save();
+        ApplyZoom(_activeTab);
+    }
+
+    /// <summary>Pindah tab aktif maju/mundur (v0.8.2, parity iOS Cmd+Option+Panah).</summary>
+    private void SwitchTabRelative(int delta)
+    {
+        if (_tabs.Count == 0 || _activeTab == null) return;
+        var idx = (_tabs.IndexOf(_activeTab) + delta + _tabs.Count) % _tabs.Count;
+        ActivateTab(_tabs[idx]);
     }
 
     private void Back_Click(object sender, RoutedEventArgs e) { if (ActiveBrowser.CanGoBack) ActiveBrowser.Back(); }
