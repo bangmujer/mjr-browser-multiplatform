@@ -8,8 +8,10 @@ import androidx.fragment.app.FragmentManager
 import com.bangmujer.mjrbrowser.databinding.ActivityMainBinding
 
 /**
- * Shell Android native (Kotlin): 6 tab sama seperti Flutter
- * (Browser, Unduh, Riwayat, Musik, AI, Tools).
+ * Shell Android native (Kotlin): 5 tab (Browser, Unduh,
+ * Riwayat, AI, Tools) — BottomNavigationView maks 5 item; tab Musik
+ * (placeholder) dihapus dari menu 2026-12-13 karena item ke-6
+ * membuat inflate layout selalu gagal (FC di semua peluncuran).
  * Browser = WebView sistem (Chromium). Satu DownloadManager dipakai
  * bersama Browser + Unduh + Riwayat (slice 2).
  */
@@ -67,7 +69,6 @@ class MainActivity : AppCompatActivity() {
         R.id.nav_browser -> BrowserFragment()
         R.id.nav_downloads -> DownloadsFragment()
         R.id.nav_history -> HistoryFragment()
-        R.id.nav_music -> PlaceholderFragment.newInstance("Musik", "Pemutar musik + shuffle/repeat.")
         R.id.nav_ai -> AiFragment()
         R.id.nav_tools -> ToolsFragment()
         else -> PlaceholderFragment.newInstance("?", "")
