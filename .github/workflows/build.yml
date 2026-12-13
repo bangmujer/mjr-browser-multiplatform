@@ -101,6 +101,13 @@ jobs:
           mv dist/app-debug.apk "dist/MJRBrowser-v$VER.apk"
           mv dist/MJRBrowser-Windows-Setup.exe "dist/MJRBrowser-v$VER-Windows-Setup.exe"
           mv dist/MJRBrowser-linux.deb "dist/MJRBrowser-v$VER-linux.deb"
+          # Nama tanpa versi = link rolling yang stabil; salin (bukan mv)
+          # supaya aset tanpa versi di rilis ikut tertimpa tiap publish.
+          # Sebelumnya hanya aset berversi yang di-upload, jadi aset tanpa
+          # versi membeku di build lama (era run #383).
+          cp "dist/MJRBrowser-v$VER.apk" dist/MJRBrowser.apk
+          cp "dist/MJRBrowser-v$VER-Windows-Setup.exe" dist/MJRBrowser-Windows-Setup.exe
+          cp "dist/MJRBrowser-v$VER-linux.deb" dist/MJRBrowser-linux.deb
           ls -la dist
       # Standard release notes (see .github/scripts/make-release-body.sh):
       # What's New / Improvements / Bug Fixes come from CHANGELOG.md,
@@ -119,6 +126,9 @@ jobs:
             dist/MJRBrowser-v${{ steps.version.outputs.version }}.apk
             dist/MJRBrowser-v${{ steps.version.outputs.version }}-Windows-Setup.exe
             dist/MJRBrowser-v${{ steps.version.outputs.version }}-linux.deb
+            dist/MJRBrowser.apk
+            dist/MJRBrowser-Windows-Setup.exe
+            dist/MJRBrowser-linux.deb
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -128,6 +138,9 @@ jobs:
             dist/MJRBrowser-v${{ steps.version.outputs.version }}.apk
             dist/MJRBrowser-v${{ steps.version.outputs.version }}-Windows-Setup.exe
             dist/MJRBrowser-v${{ steps.version.outputs.version }}-linux.deb
+            dist/MJRBrowser.apk
+            dist/MJRBrowser-Windows-Setup.exe
+            dist/MJRBrowser-linux.deb
       # action-gh-release memperbarui rilis `latest` tapi TIDAK memindahkan
       # tag git `latest` (tag sempat basi di v0.1.1) — pindahkan manual.
       - name: Move latest tag to this release
