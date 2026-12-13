@@ -2,6 +2,7 @@ package com.bangmujer.mjrbrowser
 
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URL
 import java.net.URLEncoder
 
@@ -24,6 +25,22 @@ enum class DebridService {
  * storage, tidak dikirim ke mana pun selain API layanan itu sendiri).
  */
 class DebridClient(private val apiKey: String) {
+    /** Proxy teresolusi (F1); null = koneksi langsung seperti konstruktor lama. */
+    private var proxy: Proxy? = null
+
+    /**
+     * Konstruktor proxy (F1, aditif): konstruktor lama dipertahankan;
+     * yang ini menerima [ProxySettings]. BELUM TER-WIRE ke pengaturan
+     * di app (tidak ada pemanggil produksi DebridClient saat ini —
+     * lihat CHANGELOG Unreleased): konstruktor ini siap dipakai
+     * pemanggil kelak tanpa mengubah konstruktor lama.
+     */
+    constructor(apiKey: String, proxySettings: ProxySettings?) : this(apiKey) {
+        proxy = MjrProxy.resolve(proxySettings)
+    }
+
+    /** Proxy efektif klien ini (untuk tes murni, tanpa jaringan). */
+    internal fun effectiveProxy(): Proxy? = proxy
 
     /** Kembalikan link unduhan langsung untuk [link] (tautan file-host atau magnet untuk TorBox). */
     fun unrestrict(link: String, service: DebridService): String {
@@ -59,7 +76,8 @@ class DebridClient(private val apiKey: String) {
                     "&link=${URLEncoder.encode(link, "UTF-8")}"
             }
         }
-        val conn = URL(url).openConnection() as HttpURLConnection
+        // F1: proxy non-null = lewat proxy, tanpa fallback diam-diam.
+        val conn = MjrProxy.openConnection(URL(url), proxy)
         conn.requestMethod = method
         conn.connectTimeout = 30_000
         conn.readTimeout = 30_000

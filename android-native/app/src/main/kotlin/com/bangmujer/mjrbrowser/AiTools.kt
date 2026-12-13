@@ -2,6 +2,7 @@ package com.bangmujer.mjrbrowser
 
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URL
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
@@ -46,6 +47,15 @@ interface IAiToolContext {
     val documentsDir: File
     val downloadsDir: File
     val version: String
+
+    /**
+     * Pengaturan proxy untuk alat fetch_url (F1, aditif dengan
+     * default): null = perilaku lama (fetch langsung). Konteks
+     * Android meng-override dari MjrSettings; konteks lain yang
+     * tidak meng-override tetap langsung seperti sebelumnya.
+     */
+    val proxySettings: ProxySettings?
+        get() = null
     val downloads: List<AiDownloadInfo>
     val tabs: List<AiTabInfo>
     val bookmarks: List<AiBookmarkInfo>
@@ -82,14 +92,47 @@ interface IAiToolContext {
  * (Batch C); alat agen get_console_logs membacanya dari sini.
  */
 object DevToolsLog {
-    data class Entry(val timeMs: Long, val level: String, val text: String)
+    /**
+     * Satu baris console. Field detail (source/line/column/stack) hanya
+     * terisi kalau bridge halaman melaporkannya (window error +
+     * unhandled rejection, port iOS v1.2.85, Item F4); entri lama dan
+     * console.log biasa memakai default kosong — kosong berarti "tidak
+     * dilaporkan", bukan "tidak ada".
+     */
+    data class Entry(
+        val timeMs: Long,
+        val level: String,
+        val text: String,
+        val source: String = "",
+        val line: Int = 0,
+        val column: Int = 0,
+        val stack: String = ""
+    )
 
     private val byScope = mutableMapOf<String, MutableList<Entry>>()
 
     @Synchronized
     fun record(scope: String, level: String, text: String) {
+        add(scope, Entry(System.currentTimeMillis(), level, text))
+    }
+
+    /** Seperti [record], ditambah detail sumber/stack yang dilaporkan bridge. */
+    @Synchronized
+    fun recordDetail(
+        scope: String,
+        level: String,
+        text: String,
+        source: String,
+        line: Int,
+        column: Int,
+        stack: String
+    ) {
+        add(scope, Entry(System.currentTimeMillis(), level, text, source, line, column, stack))
+    }
+
+    private fun add(scope: String, entry: Entry) {
         val list = byScope.getOrPut(scope) { mutableListOf() }
-        list.add(Entry(System.currentTimeMillis(), level, text))
+        list.add(entry)
         while (list.size > 50) list.removeAt(0)
     }
 
@@ -301,7 +344,7 @@ object AiToolsFactory {
 
         AiTool("fetch_url",
             "Ambil isi sebuah URL lewat jaringan dan kembalikan sebagai teks (tag HTML dibersihkan, dipotong 8000 karakter).",
-            { args -> fetchUrl(args["url"] ?: "") }),
+            { args -> fetchUrl(args["url"] ?: "", ctx.proxySettings) }),
 
         AiTool("app_info",
             "Info aplikasi: versi, jumlah download per status, jumlah file, dan jumlah tab browser.",
@@ -447,8 +490,14 @@ object AiToolsFactory {
             { args -> ctx.apiTester?.sendRequest(args["request"] ?: "") ?: "Belum ada request API tersimpan. Buka tab API untuk membuatnya." })
     )
 
+    /** Proxy yang dipakai fetch_url (F1); null = langsung (lama). */
+    internal fun proxyFor(settings: ProxySettings?): Proxy? = MjrProxy.resolve(settings)
+
+    /** Jalur lama: tanpa pengaturan proxy = koneksi langsung seperti sebelumnya. */
+    internal fun fetchUrl(urlString: String): String = fetchUrl(urlString, null)
+
     /** Ambil isi URL lewat jaringan, bersihkan tag HTML (port iOS fetchURL/stripHTML). */
-    internal fun fetchUrl(urlString: String): String {
+    internal fun fetchUrl(urlString: String, proxySettings: ProxySettings?): String {
         val uri = try {
             val u = java.net.URI(urlString)
             if (u.scheme != "http" && u.scheme != "https") return "URL tidak valid: $urlString."
@@ -457,7 +506,8 @@ object AiToolsFactory {
             return "URL tidak valid: $urlString."
         }
         return try {
-            val conn = URL(uri.toString()).openConnection() as HttpURLConnection
+            // F1: proxy non-null = lewat proxy, tanpa fallback diam-diam.
+            val conn = MjrProxy.openConnection(URL(uri.toString()), proxyFor(proxySettings))
             conn.connectTimeout = 20_000
             conn.readTimeout = 20_000
             conn.setRequestProperty("User-Agent", "Mozilla/5.0")

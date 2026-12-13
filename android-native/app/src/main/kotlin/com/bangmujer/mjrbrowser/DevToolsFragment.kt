@@ -1,13 +1,21 @@
 package com.bangmujer.mjrbrowser
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Typeface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.fragment.app.Fragment
 import com.bangmujer.mjrbrowser.databinding.FragmentDevtoolsBinding
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -15,7 +23,8 @@ import java.util.concurrent.Executors
  * DevTools penuh (Batch C, port iOS DevToolsView): Console + REPL,
  * Elements (tap-to-inspect), Network (daftar + detail + resource),
  * Storage (dump + hapus). Data dari devtools-bridge.js lewat channel
- * MjrDevTools → DevToolsStore (per tab aktif).
+ * MjrDevTools → DevToolsStore (per tab aktif). Baris console bisa
+ * diketuk untuk sheet detail (Item F4, port iOS v1.2.85).
  *
  * Eval JS harus dari thread latar (BrowserFragment.evalPageJs mengembalikan
  * "" kalau dipanggil di thread UI) — semua eval di sini lewat executor.
@@ -125,12 +134,24 @@ class DevToolsFragment : Fragment() {
         val browser = browser() ?: return
         val tabId = browser.activeTabId()
         val store = DevToolsStore
+        val timeFmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+        val entries = DevToolsLog.recent(tabId)
         binding.consoleView.setText(
-            DevToolsLog.recent(tabId).joinToString("\n") { e ->
-                val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-                    .format(java.util.Date(e.timeMs))
+            entries.joinToString("\n") { e ->
+                val time = timeFmt.format(java.util.Date(e.timeMs))
                 "[$time] [${e.level}] ${e.text}"
             })
+        // Item F4: baris console yang bisa diketuk → sheet detail.
+        // Teks barisnya sama persis dengan baris di consoleView di atas.
+        binding.consoleList.removeAllViews()
+        for (e in entries) {
+            val row = Button(requireContext())
+            val time = timeFmt.format(java.util.Date(e.timeMs))
+            row.text = "[$time] [${e.level}] ${e.text}"
+            row.textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+            row.setOnClickListener { showConsoleDetail(e) }
+            binding.consoleList.addView(row)
+        }
         val el = store.inspected(tabId)
         binding.inspectInfo.text = if (el == null) {
             "Belum ada elemen yang dipilih."
@@ -161,6 +182,61 @@ class DevToolsFragment : Fragment() {
                 "\n\nsessionStorage:\n" + dump.session.entries.joinToString("\n") { "${it.key} = ${it.value}" }
         })
         binding.pageInfoText.text = store.pageInfo(tabId)?.let { "Info halaman: $it" } ?: ""
+    }
+
+    /**
+     * Sheet detail console (Item F4, padanan Android untuk sheet iOS
+     * ConsoleDetailView): pesan lengkap + sumber file:baris:kolom +
+     * stack, hanya yang benar-benar dilaporkan bridge — sisanya tertulis
+     * "Tidak tersedia" di dalam teks detail (lihat ConsoleDetail).
+     * Teks bisa diseleksi/dicopy; tombol Salin menyalin seluruh detail.
+     */
+    private fun showConsoleDetail(e: DevToolsLog.Entry) {
+        val ctx = requireContext()
+        val detail = ConsoleDetail.formatDetail(e)
+        val density = ctx.resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val dialog = BottomSheetDialog(ctx)
+        val column = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        val title = TextView(ctx).apply {
+            text = "Detail console"
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        val body = TextView(ctx).apply {
+            text = detail
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(0, (8 * density).toInt(), 0, (8 * density).toInt())
+        }
+        val buttons = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val copyButton = Button(ctx).apply {
+            text = "Salin detail"
+            setOnClickListener {
+                try {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("detail console", detail))
+                    Toast.makeText(ctx, "Detail disalin", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    // Clipboard tidak tersedia — detail tetap bisa diseleksi.
+                }
+            }
+        }
+        val closeButton = Button(ctx).apply {
+            text = "Tutup"
+            setOnClickListener { dialog.dismiss() }
+        }
+        buttons.addView(copyButton)
+        buttons.addView(closeButton)
+        column.addView(title)
+        column.addView(body)
+        column.addView(buttons)
+        val scroll = ScrollView(ctx).apply { addView(column) }
+        dialog.setContentView(scroll)
+        dialog.show()
     }
 
     private fun showNetDetail(n: DevNetworkEntry) {

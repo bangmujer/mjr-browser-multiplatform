@@ -13,6 +13,8 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ArrayAdapter
@@ -23,6 +25,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.Fragment
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.bangmujer.mjrbrowser.databinding.FragmentBrowserBinding
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -49,6 +52,12 @@ class BrowserFragment : Fragment() {
     // Batch E Tahap E1: alur baca meter (bridge + konfirmasi). Null
     // sampai dibuat di onCreateView; tidak mengubah tab/tab lain.
     private var meterOcrFlow: MeterOcrFlow? = null
+    // Sheet error halaman (port iOS 1.2.84, F2): satu sheet sekali jalan
+    // untuk muat yang sedang berjalan; kunci "url|http|kode" mencegah
+    // sheet ganda untuk kegagalan yang sama. Sheet hanya overlay —
+    // WebView di belakangnya tidak diblokir/diganti halaman error.
+    private var pageErrorSheet: BottomSheetDialog? = null
+    private var pageErrorKey: String? = null
 
     private class BrowserTab(
         val id: String,
@@ -122,6 +131,19 @@ class BrowserFragment : Fragment() {
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.mediaPlaybackRequiresUserGesture = false
+        // Ronde 2 F6b: Safe Browsing tetap NYALA di semua mode (tidak
+        // ada saklar yang mematikannya). API 26+ — di bawah itu
+        // pemanggilannya tidak ada, jadi dijaga versi SDK-nya.
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            try { webView.settings.safeBrowsingEnabled = true } catch (_: Exception) { }
+        }
+        // Ronde 2 F6b: cookie pihak ketiga hanya ditolak dalam mode
+        // Ketat; Standar mengembalikan default platform (diterima).
+        try {
+            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(
+                webView, !MjrSettings(requireContext()).trackingProtectionStrict
+            )
+        } catch (_: Exception) { }
         // Bridge JS → Kotlin (MjrLog/MjrMedia/MjrShare) + skrip bersama MJR.
         // MjrLog: pertama forensik (rekaman jaringan dll.), sisanya log biasa.
         MjrJsBridge.attach(
@@ -153,20 +175,70 @@ class BrowserFragment : Fragment() {
         )
         val userscripts = UserscriptManager(requireContext())
         userscripts.load()
-        val injectionScript = MjrJsBridge.buildInjectionScript(
-            requireContext(),
-            enabledFiles = userscripts.enabledBuiltinFiles(),
-            customScripts = userscripts.enabledCustomSources()
-        )
+        // Ronde 2 F6b: mode Ketat memaksa adblock terinjeksikan dan
+        // menyetel flag tracking-protection.js; Standar = skrip itu
+        // terinjeksikan tapi tidak aktif (flag tidak disetel).
+        val trackingStrict = MjrSettings(requireContext()).trackingProtectionStrict
+        val enabledBuiltinFiles = userscripts.enabledBuiltinFiles().toMutableSet()
+        if (TrackingProtection.adblockInjected("adblock.js" in enabledBuiltinFiles, trackingStrict)) {
+            enabledBuiltinFiles.add("adblock.js")
+        }
+        val injectionScript = (if (trackingStrict) "window.__mjrTrackingStrict = true;\n" else "") +
+            MjrJsBridge.buildInjectionScript(
+                requireContext(),
+                enabledFiles = enabledBuiltinFiles,
+                customScripts = userscripts.enabledCustomSources()
+            )
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView, request: WebResourceRequest
             ): Boolean {
+                // Ronde 2 F6a: HTTPS-Only hanya untuk navigasi frame
+                // utama; subresource + skema non-http tidak disentuh.
+                if (request.isForMainFrame) {
+                    try {
+                        val s = MjrSettings(view.context)
+                        val upgraded = HttpsOnlyPolicy.upgradeUrl(
+                            request.url.toString(), s.httpsOnlyEnabled,
+                            HttpsOnlyPolicy.parseExceptions(s.httpsOnlyExceptionsJson)
+                        )
+                        if (upgraded != null && upgraded != request.url.toString()) {
+                            binding.addressBar.setText(upgraded)
+                            view.loadUrl(upgraded)
+                            return true
+                        }
+                    } catch (_: Exception) { }
+                }
                 binding.addressBar.setText(request.url.toString())
                 return false
             }
 
+            override fun shouldInterceptRequest(
+                view: WebView, request: WebResourceRequest
+            ): android.webkit.WebResourceResponse? {
+                // Ronde 2 F6b: mode Ketat memblokir subresource pelacak
+                // dengan respons kosong 204. Frame utama tidak pernah
+                // diblokir; selain itu kembalikan null (= perilaku lama).
+                try {
+                    val strict = MjrSettings(view.context).trackingProtectionStrict
+                    if (TrackingProtection.shouldBlockRequest(
+                            request.url.toString(), request.isForMainFrame, strict
+                        )
+                    ) {
+                        return android.webkit.WebResourceResponse(
+                            "text/plain", "UTF-8", 204, "No Content",
+                            emptyMap<String, String>(), java.io.ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+                } catch (_: Exception) { }
+                return null
+            }
+
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                // Navigasi baru menggantikan kegagalan sebelumnya (pola iOS:
+                // navigateSelected menghapus loadErrorCode/httpErrorCode) —
+                // sheet lama ditutup supaya tidak menutupi muat yang baru.
+                dismissPageErrorSheet()
                 ForensicStore.setHost(url)
                 // Batch E: lepas bridge meter saat meninggalkan halaman
                 // inspeksi, supaya tidak menempel di halaman lain.
@@ -217,6 +289,49 @@ class BrowserFragment : Fragment() {
                 } catch (_: Exception) {
                     // shared-js tidak ikut ter-copy: halaman tetap tampil.
                 }
+                // Sheet error TIDAK dihapus di onPageFinished (pola iOS:
+                // didFinish hanya menghapus loadErrorCode, httpErrorCode
+                // bertahan sampai navigasi berikutnya / ditutup user) —
+                // kalau status error bertahan, sheet tetap terlihat dan
+                // halaman server tetap bisa dilihat lewat Tutup.
+            }
+
+            override fun onReceivedError(
+                view: WebView, request: WebResourceRequest, error: WebResourceError
+            ) {
+                // Hanya frame utama (pola iOS: subframe/iklan yang gagal
+                // tidak boleh mencap seluruh halaman sebagai rusak) dan
+                // hanya http/https. Pemeriksaan host pendingURL ala iOS
+                // sengaja TIDAK direplikasi: URL tab Android baru
+                // diperbarui di onPageFinished, jadi pemeriksaan itu akan
+                // menyembunyikan kegagalan asli lintas-situs/redirect;
+                // isForMainFrame di Android sudah menjamin kegagalan ini
+                // milik halaman utama itu sendiri.
+                if (!request.isForMainFrame) return
+                val failingUrl = request.url.toString()
+                if (!isHttpUrl(failingUrl)) return
+                val message = PageLoadError.loadErrorMessage(
+                    error.errorCode, error.description?.toString()
+                )
+                showPageErrorSheet(failingUrl, error.errorCode, message, isHttpError = false)
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse
+            ) {
+                // Status HTTP error frame utama: sheet informatif di atas
+                // halaman server — navigasi TETAP diizinkan (tidak ada
+                // loadUrl/pemblokiran di sini), halaman server tetap di
+                // belakang sheet, dan login 401 tetap jalan (Tutup =
+                // lihat form login aslinya; tidak ada override autentikasi
+                // di fragment ini, jadi perilaku auth WebView tidak berubah).
+                if (!request.isForMainFrame) return
+                val status = errorResponse.statusCode
+                if (status < 400) return
+                val failingUrl = request.url.toString()
+                if (!isHttpUrl(failingUrl)) return
+                val info = PageLoadError.httpErrorInfo(status) ?: return
+                showPageErrorSheet(failingUrl, status, info.message, isHttpError = true)
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
@@ -546,6 +661,8 @@ class BrowserFragment : Fragment() {
 
     private fun switchTab(tab: BrowserTab) {
         if (tab == activeTab) return
+        // Sheet error milik tab lama tidak boleh menutupi tab baru.
+        dismissPageErrorSheet()
         saveActiveTabState()
         activeTab = tab
         // Batch C: pindah ke tab = tab itu baru dipakai; simpan sesudah pindah.
@@ -572,10 +689,14 @@ class BrowserFragment : Fragment() {
         applySiteSettingsFor(tab.url)
         refreshTabsButton()
         persistTabs()
+        // Proxy live (F2): pengaturan tersimpan diterapkan ulang untuk
+        // WebView bersama ini — menjangkau tab baru termasuk incognito.
+        applyProxyLive()
     }
 
     /** Tab baru; tanpa URL = tab halaman awal (v0.7.0, port iOS showsStartPage). */
     private fun newTab(url: String? = null, incognito: Boolean = false, groupId: String? = null) {
+        dismissPageErrorSheet()
         saveActiveTabState()
         val tab = BrowserTab(UUID.randomUUID().toString(), "Tab baru", url ?: "", null, incognito, groupId, isStartPage = url == null)
         tabs.add(tab)
@@ -596,6 +717,9 @@ class BrowserFragment : Fragment() {
         binding.addressBar.hint = if (incognito) "Incognito — tanpa cache" else "Cari atau ketik URL"
         refreshTabsButton()
         persistTabs()
+        // Proxy live (F2): lihat applyProxyLive — tab baru termasuk
+        // incognito memakai WebView bersama yang sama.
+        applyProxyLive()
     }
 
     private fun closeTab(tab: BrowserTab) {
@@ -1333,7 +1457,11 @@ class BrowserFragment : Fragment() {
             val json = evalPageJs("JSON.stringify(" + PageTranslate.COLLECT_SCRIPT + ")")
             if (json.isEmpty() || json == "[]")
                 return "Tidak ada teks yang bisa diterjemahkan di halaman ini."
-            val translated = PageTranslate.translateCollected(json, target)
+            // F1: terjemah lewat proxy pengaturan yang sama (dibaca segar).
+            val proxySettings = MjrSettings(requireContext()).let {
+                ProxySettings(it.proxyEnabled, it.proxyHost, it.proxyPort, it.proxyType)
+            }
+            val translated = PageTranslate.translateCollectedViaProxy(json, target, proxySettings)
             val applied = evalPageJs(PageTranslate.applyScript(translated)).toIntOrNull() ?: 0
             if (applied <= 0) return "Halaman berubah saat menerjemahkan, coba lagi."
             val lang = PageTranslate.languages.firstOrNull { it.code == target }
@@ -1402,6 +1530,13 @@ class BrowserFragment : Fragment() {
         webView.settings.userAgentString = ua ?: defaultUa
         webView.settings.loadsImagesAutomatically = setting.imagesEnabled
         webView.settings.javaScriptEnabled = setting.javaScriptEnabled
+        // Ronde 2 F6c: mode Desktop juga mengubah viewport WebView
+        // (lebar + overview); mode lain mengembalikan bawaan WebView.
+        // Halaman yang sedang tampil perlu muat ulang agar viewport
+        // baru berlaku — dialog pengaturan sudah memuat ulang.
+        val viewport = DesktopViewportPolicy.viewportFor(setting.userAgent)
+        webView.settings.useWideViewPort = viewport.useWideViewPort
+        webView.settings.loadWithOverviewMode = viewport.loadWithOverviewMode
     }
 
     private fun showSiteSettings() {
@@ -1541,6 +1676,15 @@ class BrowserFragment : Fragment() {
         var u = url.trim()
         if (u.isEmpty()) return
         if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://$u"
+        // Ronde 2 F6a: entri navigasi juga lewat kebijakan HTTPS-Only
+        // yang sama dengan shouldOverrideUrlLoading.
+        try {
+            val s = MjrSettings(requireContext())
+            u = HttpsOnlyPolicy.upgradeUrl(
+                u, s.httpsOnlyEnabled,
+                HttpsOnlyPolicy.parseExceptions(s.httpsOnlyExceptionsJson)
+            ) ?: u
+        } catch (_: Exception) { }
         activeTab?.let { it.isStartPage = false; it.url = u }
         showStartPage(false)
         _binding?.webView?.loadUrl(u)
@@ -1553,6 +1697,210 @@ class BrowserFragment : Fragment() {
      */
     fun reloadActiveTab() {
         _binding?.webView?.reload()
+    }
+
+    // --- Sheet error halaman (port iOS 1.2.84, F2) + proxy live ---
+
+    /**
+     * Terapkan pengaturan proxy tersimpan ke WebView secara live
+     * (pola iOS `updateUIView` di 1.2.84, yang mengisi
+     * `proxyConfigurations` tiap view diperbarui untuk semua tab
+     * termasuk incognito). Di Android, `ProxyController` bersifat
+     * proses-wide dan WebView-nya SATU untuk semua tab (tab disimpan
+     * lewat saveState/restoreState, incognito hanya flag cache di tab
+     * yang sama) — jadi satu pemanggilan ini sudah menjangkau semua
+     * tab termasuk incognito, tanpa store per tab seperti iOS dan
+     * tanpa mengubah perilaku tab lain: tidak ada reload, tidak ada
+     * perubahan cacheMode, tidak ada pembersihan cache. Pemanggilan
+     * ulang dengan pengaturan yang sama bersifat idempotent; yang
+     * berubah hanya berlaku untuk koneksi yang dibuka sesudahnya
+     * (batas yang sama seperti Batch B). Dipanggil dari onResume,
+     * onHiddenChanged (shell hide/show MainActivity tidak memicu
+     * onResume), dan pindah tab — jadi pengaturan yang disimpan lewat
+     * Tools → Proxy & DNS, lewat restore backup, atau jalur lain
+     * menjangkau tab yang sedang terbuka tanpa membuat ulang WebView.
+     * Jalur simpan ToolsFragment sendiri tetap menerapkan + me-reload
+     * tab aktif seperti sebelumnya; fungsi ini tidak menggantikannya.
+     */
+    fun applyProxyLive() {
+        if (!isAdded) return
+        runCatching { WebViewProxy.apply(requireContext()) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyProxyLive()
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (hidden) dismissPageErrorSheet() else applyProxyLive()
+    }
+
+    /** Hanya URL http/https yang boleh memicu sheet error halaman. */
+    private fun isHttpUrl(url: String): Boolean {
+        val lower = url.trim().lowercase()
+        return lower.startsWith("http://") || lower.startsWith("https://")
+    }
+
+    /** Tutup sheet error halaman (kalau ada) + hapus kuncinya. */
+    private fun dismissPageErrorSheet() {
+        pageErrorKey = null
+        val sheet = pageErrorSheet
+        pageErrorSheet = null
+        runCatching { sheet?.dismiss() }
+    }
+
+    /**
+     * Bottom sheet error halaman (pola iOS `loadErrorSheet` 1.2.84):
+     * grabber, ikon peringatan, judul generik, pesan per status/
+     * kategori, alamat + kode error, tombol Muat Ulang (lebar penuh),
+     * Salin alamat, Tutup. Sheet HANYA overlay: WebView di belakangnya
+     * tidak diganti/diblokir — halaman server (termasuk form login
+     * 401) tetap di belakang sheet, dan Tutup = lihat halaman asli
+     * (state error dihapus supaya sheet tidak muncul lagi untuk muat
+     * yang sama; muat berikutnya tetap bisa memunculkannya lagi).
+     * Gagal menampilkan sheet (mis. activity sedang selesai) tidak
+     * boleh mengganggu halaman: ditangkap diam-diam.
+     */
+    private fun showPageErrorSheet(url: String, code: Int, message: String, isHttpError: Boolean) {
+        if (!isAdded || activity?.isFinishing == true) return
+        val key = "$url|${if (isHttpError) "http" else "load"}|$code"
+        if (pageErrorKey == key && pageErrorSheet?.isShowing == true) return
+        val ctx = try { requireContext() } catch (_: Exception) { return }
+        val density = ctx.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+        dismissPageErrorSheet()
+        pageErrorKey = key
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(20))
+        }
+        // Grabber (ala iOS Capsule 36x5).
+        val grabber = View(ctx).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                setColor(0xFF9E9E9E.toInt())
+                cornerRadius = dp(3).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(5)).apply {
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+            }
+        }
+        box.addView(grabber)
+        box.addView(TextView(ctx).apply {
+            text = "⚠"
+            textSize = 28f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xFFFF8C00.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        })
+        box.addView(TextView(ctx).apply {
+            text = PageLoadError.BANNER_TITLE
+            textSize = 17f
+            gravity = android.view.Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        })
+        box.addView(TextView(ctx).apply {
+            text = message
+            textSize = 15f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xFF757575.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(16) }
+        })
+        // Alamat yang ditampilkan = host tanpa "www." (pola iOS
+        // bareHost); yang disalin = URL penuh.
+        val displayAddress = try {
+            PageLoadError.bareHost(android.net.Uri.parse(url).host) ?: url
+        } catch (_: Exception) {
+            url
+        }
+        fun infoRow(label: String, value: String) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setPadding(0, dp(8), 0, dp(8)) }
+            }
+            row.addView(TextView(ctx).apply {
+                text = label
+                setTextColor(0xFF757575.toInt())
+            })
+            row.addView(View(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+            })
+            row.addView(TextView(ctx).apply {
+                text = value
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            })
+            box.addView(row)
+        }
+        infoRow(PageLoadError.ADDRESS_LABEL, displayAddress)
+        box.addView(View(ctx).apply {
+            setBackgroundColor(0xFFBDBDBD.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+            )
+        })
+        infoRow(PageLoadError.ERROR_CODE_LABEL, code.toString())
+        box.addView(Button(ctx).apply {
+            text = PageLoadError.RELOAD_LABEL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(16) }
+            setOnClickListener {
+                dismissPageErrorSheet()
+                _binding?.webView?.reload()
+            }
+        })
+        val buttonRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        }
+        buttonRow.addView(Button(ctx).apply {
+            text = PageLoadError.COPY_ADDRESS_LABEL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = dp(6) }
+            setOnClickListener {
+                val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("URL", url))
+                Toast.makeText(ctx, "URL disalin.", Toast.LENGTH_SHORT).show()
+            }
+        })
+        buttonRow.addView(Button(ctx).apply {
+            text = PageLoadError.DISMISS_LABEL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginStart = dp(6) }
+            setOnClickListener { dismissPageErrorSheet() }
+        })
+        box.addView(buttonRow)
+        val scroll = android.widget.ScrollView(ctx).apply { addView(box) }
+        val dialog = BottomSheetDialog(ctx)
+        dialog.setContentView(scroll)
+        dialog.setOnDismissListener {
+            if (pageErrorSheet === dialog) pageErrorSheet = null
+            pageErrorKey = null
+        }
+        pageErrorSheet = dialog
+        runCatching { dialog.show() }
     }
 
     /** Evaluasi JS dengan nilai balik (WebView evaluateJavascript).
@@ -1583,7 +1931,13 @@ class BrowserFragment : Fragment() {
         val text = binding.addressBar.text.toString().trim()
         if (text.isEmpty()) return
         val settings = MjrSettings(requireContext())
-        val url = SearchEngine.resolveAddressInput(text, settings.searchEngine) ?: return
+        var url = SearchEngine.resolveAddressInput(text, settings.searchEngine) ?: return
+        // Ronde 2 F6a: entri navigasi dari address bar juga lewat
+        // kebijakan HTTPS-Only yang sama.
+        url = HttpsOnlyPolicy.upgradeUrl(
+            url, settings.httpsOnlyEnabled,
+            HttpsOnlyPolicy.parseExceptions(settings.httpsOnlyExceptionsJson)
+        ) ?: url
         activeTab?.let { it.isStartPage = false }
         showStartPage(false)
         binding.webView.loadUrl(url)
@@ -1707,8 +2061,14 @@ class BrowserFragment : Fragment() {
         row.addView(img)
         Thread {
             try {
-                val conn = java.net.URL(StartPageData.faviconUrl(host)).openConnection()
-                    as java.net.HttpURLConnection
+                // F1: favicon lewat proxy pengaturan yang sama, tanpa
+                // fallback langsung — gagal (termasuk proxy tak
+                // terjangkau) = globe tetap tampil, seperti sebelumnya.
+                val favSettings = MjrSettings(ctx)
+                val conn = MjrProxy.openConnection(
+                    java.net.URL(StartPageData.faviconUrl(host)),
+                    MjrProxy.resolve(favSettings.proxyEnabled, favSettings.proxyHost, favSettings.proxyPort, favSettings.proxyType)
+                )
                 conn.connectTimeout = 8000
                 conn.readTimeout = 8000
                 val bmp = android.graphics.BitmapFactory.decodeStream(conn.inputStream)
@@ -2219,6 +2579,7 @@ class BrowserFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        dismissPageErrorSheet()
         super.onDestroyView()
         _binding = null
     }

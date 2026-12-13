@@ -2,6 +2,7 @@ package com.bangmujer.mjrbrowser
 
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
@@ -16,8 +17,17 @@ object CloudClients {
     private const val UA =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
-    private fun get(url: String, followRedirects: Boolean = true): HttpURLConnection {
-        val conn = URL(url).openConnection() as HttpURLConnection
+    /** Proxy yang dipakai jalur jaringan (F1); null = langsung (lama). */
+    internal fun proxyFor(settings: ProxySettings?): Proxy? = MjrProxy.resolve(settings)
+
+    /**
+     * GET (F1): [proxy] null (default) = langsung seperti sebelumnya;
+     * non-null = lewat proxy, tanpa fallback diam-diam. Satu fungsi
+     * ber-default (bukan dua overload) supaya pemanggilan bernama
+     * `proxy = ...` tanpa followRedirects tetap kompil.
+     */
+    private fun get(url: String, followRedirects: Boolean = true, proxy: Proxy? = null): HttpURLConnection {
+        val conn = MjrProxy.openConnection(URL(url), proxy)
         conn.requestMethod = "GET"
         conn.connectTimeout = 30_000
         conn.readTimeout = 30_000
@@ -47,8 +57,11 @@ object CloudClients {
         return "$base?$qs"
     }
 
+    /** Jalur lama: tanpa pengaturan proxy = koneksi langsung seperti sebelumnya. */
+    fun googleDriveDirect(uri: URI): String = googleDriveDirect(uri, null)
+
     /** Google Drive share link → export-download link (confirm token diulang maks 3x). */
-    fun googleDriveDirect(uri: URI): String {
+    fun googleDriveDirect(uri: URI, proxySettings: ProxySettings?): String {
         var id: String? = null
         val segs = uri.path.split("/").filter { it.isNotEmpty() }
         val dIdx = segs.indexOf("d")
@@ -63,7 +76,7 @@ object CloudClients {
         if (id.isNullOrEmpty()) throw IllegalStateException("Link Google Drive tidak dikenali (id file hilang).")
         var url = "https://drive.google.com/uc?export=download&id=${URLEncoder.encode(id, "UTF-8")}"
         for (attempt in 0 until 3) {
-            val conn = get(url, followRedirects = false)
+            val conn = get(url, followRedirects = false, proxy = proxyFor(proxySettings))
             try {
                 val loc = conn.getHeaderField("Location")
                 val type = conn.contentType ?: ""
@@ -91,9 +104,12 @@ object CloudClients {
         return url
     }
 
+    /** Jalur lama: tanpa pengaturan proxy = koneksi langsung seperti sebelumnya. */
+    fun mediafireDirect(uri: URI): String = mediafireDirect(uri, null)
+
     /** MediaFire share page → link tombol unduhan (best effort). */
-    fun mediafireDirect(uri: URI): String {
-        val conn = get(uri.toString())
+    fun mediafireDirect(uri: URI, proxySettings: ProxySettings?): String {
+        val conn = get(uri.toString(), proxy = proxyFor(proxySettings))
         try {
             val body = readText(conn)
             val m = Regex("""href="(https?://download[0-9]*\.[^"]+)"""").find(body)
@@ -108,12 +124,15 @@ object CloudClients {
 
     data class PixeldrainInfo(val name: String, val size: Long, val directUrl: String)
 
+    /** Jalur lama: tanpa pengaturan proxy = koneksi langsung seperti sebelumnya. */
+    fun pixeldrainInfo(uri: URI): PixeldrainInfo = pixeldrainInfo(uri, null)
+
     /** PixelDrain share link → API info + direct download link. */
-    fun pixeldrainInfo(uri: URI): PixeldrainInfo {
+    fun pixeldrainInfo(uri: URI, proxySettings: ProxySettings?): PixeldrainInfo {
         val segs = uri.path.split("/").filter { it.isNotEmpty() }
         if (segs.isEmpty()) throw IllegalStateException("Link PixelDrain tidak dikenali.")
         val id = segs.last()
-        val conn = get("https://pixeldrain.com/api/file/$id/info")
+        val conn = get("https://pixeldrain.com/api/file/$id/info", proxy = proxyFor(proxySettings))
         try {
             val root = JSONObject(readText(conn))
             if (root.optBoolean("success", true) == false) {
@@ -130,12 +149,15 @@ object CloudClients {
 
     data class GofileFile(val name: String, val size: Long, val link: String)
 
+    /** Jalur lama: tanpa pengaturan proxy = koneksi langsung seperti sebelumnya. */
+    fun gofileFiles(uri: URI): List<GofileFile> = gofileFiles(uri, null)
+
     /** GoFile share link → token tamu + contents API → direct links. */
-    fun gofileFiles(uri: URI): List<GofileFile> {
+    fun gofileFiles(uri: URI, proxySettings: ProxySettings?): List<GofileFile> {
         val segs = uri.path.split("/").filter { it.isNotEmpty() }
         if (segs.isEmpty()) throw IllegalStateException("Link GoFile tidak dikenali.")
         val contentId = segs.last()
-        val acc = URL("https://api.gofile.io/accounts").openConnection() as HttpURLConnection
+        val acc = MjrProxy.openConnection(URL("https://api.gofile.io/accounts"), proxyFor(proxySettings))
         acc.requestMethod = "POST"
         acc.connectTimeout = 30_000
         acc.readTimeout = 30_000
@@ -148,7 +170,8 @@ object CloudClients {
         if (accToken.isEmpty()) throw IllegalStateException("GoFile menolak (tidak dapat token tamu).")
         val conn = get(
             "https://api.gofile.io/contents?contentId=${URLEncoder.encode(contentId, "UTF-8")}" +
-                "&token=$accToken&wt=4fd6sg89d7s6"
+                "&token=$accToken&wt=4fd6sg89d7s6",
+            proxy = proxyFor(proxySettings)
         )
         try {
             val data = JSONObject(readText(conn))

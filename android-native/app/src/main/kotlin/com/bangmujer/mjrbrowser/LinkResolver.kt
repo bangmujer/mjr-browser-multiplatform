@@ -1,6 +1,7 @@
 package com.bangmujer.mjrbrowser
 
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URI
 import java.net.URL
 
@@ -133,15 +134,21 @@ object LinkResolver {
         return s
     }
 
+    /** Proxy yang dipakai jalur jaringan (F1); null = langsung (lama). */
+    internal fun proxyFor(settings: ProxySettings?): Proxy? = MjrProxy.resolve(settings)
+
+    /** Jalur lama: tanpa pengaturan proxy = koneksi langsung seperti sebelumnya. */
+    fun resolveShortLink(url: String): Pair<String, List<String>> = resolveShortLink(url, null)
+
     /** Ikuti redirect manual (maks 12 hop) → alamat final + rantai. */
-    fun resolveShortLink(url: String): Pair<String, List<String>> {
+    fun resolveShortLink(url: String, proxySettings: ProxySettings?): Pair<String, List<String>> {
         val chain = ArrayList<String>()
         chain.add(url)
         var current = url
         try {
             for (i in 0 until 12) {
                 val uri = URI(current)
-                val conn = URL(current).openConnection() as HttpURLConnection
+                val conn = MjrProxy.openConnection(URL(current), proxyFor(proxySettings))
                 conn.requestMethod = "GET"
                 conn.connectTimeout = 15_000
                 conn.readTimeout = 15_000
@@ -162,10 +169,24 @@ object LinkResolver {
         return Pair(current, chain)
     }
 
+    /** Jalur lama: tanpa pengaturan proxy = koneksi langsung seperti sebelumnya. */
     fun resolveLink(
         raw: String,
         teraboxNdus: String? = null,
         cobaltInstance: String = "api.cobalt.tools"
+    ): ResolveResult = resolveLink(raw, teraboxNdus, cobaltInstance, null)
+
+    /**
+     * Jalur proxy (F1): [proxySettings] null atau proxy mati/tidak
+     * valid = langsung; proxy nyala = short-link, probe HEAD, dan
+     * semua sub-klien (YouTube/MEGA/Terabox/Cobalt/cloud) lewat proxy
+     * yang sama, tanpa fallback diam-diam.
+     */
+    fun resolveLink(
+        raw: String,
+        teraboxNdus: String? = null,
+        cobaltInstance: String = "api.cobalt.tools",
+        proxySettings: ProxySettings?
     ): ResolveResult {
         val original = normalizeUrl(raw)
         val detected = detectPlatform(URI(original))
@@ -176,7 +197,7 @@ object LinkResolver {
             detected == DlPlatform.PIXELDRAIN || detected == DlPlatform.GOFILE
         ) {
             try {
-                val r = resolveShortLink(original)
+                val r = resolveShortLink(original, proxySettings)
                 finalUrl = r.first
                 chain = r.second
             } catch (_: Exception) {
@@ -186,7 +207,7 @@ object LinkResolver {
         val uri = URI(finalUrl)
         when (platform) {
             DlPlatform.YOUTUBE -> {
-                val list = YoutubeClient.candidates(finalUrl)
+                val list = YoutubeClient.candidates(finalUrl, proxySettings)
                 return ResolveResult(
                     original, finalUrl, chain, platform,
                     list.map {
@@ -198,7 +219,7 @@ object LinkResolver {
             DlPlatform.MEGA -> {
                 val link = MegaClient.parseLink(uri)
                     ?: throw IllegalStateException("Link MEGA tidak dikenali (id / kunci hilang).")
-                val info = MegaClient.fileInfo(link)
+                val info = MegaClient.fileInfo(link, proxySettings)
                 return ResolveResult(
                     original, finalUrl, chain, platform,
                     listOf(
@@ -218,7 +239,7 @@ object LinkResolver {
                         note = "Terabox butuh login: isi cookie ndus di Pengaturan dulu. Tanpa login, Terabox menolak daftar file."
                     )
                 }
-                val tb = TeraboxClient(teraboxNdus)
+                val tb = TeraboxClient(teraboxNdus, proxySettings)
                 val files = tb.listFiles(uri)
                 val cands = ArrayList<Candidate>()
                 for (f in files.filter { !it.isDir }) {
@@ -235,7 +256,7 @@ object LinkResolver {
                 return ResolveResult(original, finalUrl, chain, platform, cands)
             }
             DlPlatform.FACEBOOK, DlPlatform.INSTAGRAM, DlPlatform.THREADS, DlPlatform.X, DlPlatform.TIKTOK -> {
-                val results = CobaltClient(cobaltInstance).resolve(finalUrl)
+                val results = CobaltClient(cobaltInstance, proxySettings).resolve(finalUrl)
                 return ResolveResult(
                     original, finalUrl, chain, platform,
                     results.map {
@@ -261,7 +282,7 @@ object LinkResolver {
                 )
             }
             DlPlatform.GOOGLEDRIVE -> {
-                val direct = CloudClients.googleDriveDirect(uri)
+                val direct = CloudClients.googleDriveDirect(uri, proxySettings)
                 return ResolveResult(
                     original, direct, chain, platform,
                     listOf(Candidate("Google Drive file", "Google Drive", "bin", direct)),
@@ -269,7 +290,7 @@ object LinkResolver {
                 )
             }
             DlPlatform.MEDIAFIRE -> {
-                val direct = CloudClients.mediafireDirect(uri)
+                val direct = CloudClients.mediafireDirect(uri, proxySettings)
                 val name = uri.path.split("/").filter { it.isNotEmpty() }.lastOrNull() ?: "file"
                 return ResolveResult(
                     original, direct, chain, platform,
@@ -282,7 +303,7 @@ object LinkResolver {
                 )
             }
             DlPlatform.PIXELDRAIN -> {
-                val info = CloudClients.pixeldrainInfo(uri)
+                val info = CloudClients.pixeldrainInfo(uri, proxySettings)
                 return ResolveResult(
                     original, finalUrl, chain, platform,
                     listOf(
@@ -295,7 +316,7 @@ object LinkResolver {
                 )
             }
             DlPlatform.GOFILE -> {
-                val files = CloudClients.gofileFiles(uri)
+                val files = CloudClients.gofileFiles(uri, proxySettings)
                 return ResolveResult(
                     original, finalUrl, chain, platform,
                     files.map {
@@ -321,7 +342,7 @@ object LinkResolver {
             }
             else -> {
                 try {
-                    val conn = URL(finalUrl).openConnection() as HttpURLConnection
+                    val conn = MjrProxy.openConnection(URL(finalUrl), proxyFor(proxySettings))
                     conn.requestMethod = "HEAD"
                     conn.connectTimeout = 15_000
                     conn.readTimeout = 15_000

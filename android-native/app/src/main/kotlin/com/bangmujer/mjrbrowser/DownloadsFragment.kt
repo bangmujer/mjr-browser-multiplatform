@@ -291,7 +291,8 @@ class DownloadsFragment : Fragment() {
         val settings = MjrSettings(ctx)
         resolveExecutor.execute {
             try {
-                val result = LinkResolver.resolveLink(raw, settings.teraboxNdus, settings.cobaltInstance)
+                val result = LinkResolver.resolveLink(raw, settings.teraboxNdus, settings.cobaltInstance,
+                    ProxySettings(settings.proxyEnabled, settings.proxyHost, settings.proxyPort, settings.proxyType))
                 requireActivity().runOnUiThread {
                     if (!isAdded) return@runOnUiThread
                     if (result.needsTeraboxLogin) {

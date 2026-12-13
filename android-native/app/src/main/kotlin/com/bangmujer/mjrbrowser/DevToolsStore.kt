@@ -56,7 +56,18 @@ object DevToolsStore {
             val root = JSONObject(json)
             when (root.optString("kind", "")) {
                 "console" -> {
-                    DevToolsLog.record(tabId, root.optString("level", "log"), root.optString("text", ""))
+                    // Detail sumber/stack hanya ada kalau bridge melaporkannya
+                    // (error/rejection, Item F4); JSON lama tanpa field itu
+                    // tetap masuk dengan detail kosong seperti sebelumnya.
+                    DevToolsLog.recordDetail(
+                        tabId,
+                        root.optString("level", "log"),
+                        root.optString("text", ""),
+                        root.optString("source", ""),
+                        root.optInt("line", 0),
+                        root.optInt("column", 0),
+                        root.optString("stack", "")
+                    )
                 }
                 "network" -> {
                     val entry = DevNetworkEntry(

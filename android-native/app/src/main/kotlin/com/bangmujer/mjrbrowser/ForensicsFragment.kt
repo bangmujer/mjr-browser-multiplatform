@@ -52,6 +52,9 @@ class ForensicsFragment : Fragment() {
     private var diffBaseline: List<ForensicEvent>? = null
     private var diffText = ""
     private var loaded = false
+    // Ronde 2 F6d: snapshot Resource Timing on-demand (bukan rekaman terus-menerus).
+    private var resourceTimings: List<ResourceTimingEntry> = emptyList()
+    private var resourceTimingsMsg = ""
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -209,6 +212,39 @@ class ForensicsFragment : Fragment() {
         val endpoints = store.apiEndpoints.entries.sortedByDescending { it.value }.take(15)
             .map { "${it.key} ×${it.value}" }.ifEmpty { listOf("(belum ada)") }
         section("Endpoint API (${store.apiEndpoints.size})", endpoints)
+        // Ronde 2 F6d: ringkasan timeline dari event yang sudah terekam
+        // (tanpa data baru) + snapshot Resource Timing on-demand.
+        val timeline = ForensicTimeline.summarize(store.events)
+        val timelineLines = mutableListOf<String>()
+        timelineLines.add("Total request fetch/XHR: ${timeline.totalNetEvents} (total ${timeline.totalMs} ms)")
+        if (timeline.byStatusClass.isNotEmpty()) {
+            timelineLines.add("Status: " + timeline.byStatusClass.entries.sortedBy { it.key }
+                .joinToString(", ") { "${it.key} ×${it.value}" })
+        }
+        if (timeline.byHost.isNotEmpty()) {
+            timelineLines.add("Host terbanyak: " + timeline.byHost.take(5)
+                .joinToString(", ") { "${it.first} ×${it.second}" })
+        }
+        for ((slowUrl, slowMs) in timeline.slowest) {
+            timelineLines.add("Paling lambat: $slowMs ms — $slowUrl")
+        }
+        section("Ringkasan timeline", timelineLines.ifEmpty { listOf("(belum ada rekaman)") })
+        val rtTitle = TextView(ctx)
+        rtTitle.text = "Timing resource (subresource di luar fetch/XHR)"
+        rtTitle.setTypeface(null, android.graphics.Typeface.BOLD)
+        rtTitle.setPadding(0, 24, 0, 4)
+        container.addView(rtTitle)
+        val rtBtn = Button(ctx).apply { text = "Ambil snapshot timing resource" }
+        rtBtn.setOnClickListener { loadResourceTimings() }
+        container.addView(rtBtn)
+        if (resourceTimingsMsg.isNotEmpty()) {
+            val tv = TextView(ctx); tv.text = resourceTimingsMsg; container.addView(tv)
+        }
+        for (e in resourceTimings.take(15)) {
+            val tv = TextView(ctx)
+            tv.text = "${e.initiatorType.ifEmpty { "?" }} ${e.durationMs.toInt()} ms, ${e.transferSize} byte — ${e.name}"
+            container.addView(tv)
+        }
         section("WebSocket (${store.wsEvents.size})",
             if (store.wsEvents.isEmpty()) listOf("(tidak ada)")
             else store.wsEvents.reversed().take(15).map { "${it.summary} — ${it.url}" })
@@ -346,7 +382,7 @@ class ForensicsFragment : Fragment() {
             val tv = TextView(ctx); tv.text = diffText; container.addView(tv)
         }
         val note = TextView(ctx)
-        note.text = "Intercept & breakpoint hanya berlaku untuk fetch/XHR — navigasi, gambar, dan WebSocket tidak lewat aturan. Request di awal load (sebelum skrip terpasang) tidak kena aturan. Nama cookie di diff hanya dari header Cookie eksplisit — cookie HttpOnly/otomatis tidak terlihat dari JS."
+        note.text = "Intercept & breakpoint hanya berlaku untuk fetch/XHR — navigasi, gambar, dan WebSocket tidak lewat aturan. Request di awal load (sebelum skrip terpasang) tidak kena aturan. Nama cookie di diff hanya dari header Cookie eksplisit — cookie HttpOnly/otomatis tidak terlihat dari JS. Pratinjau body request (maks 500 karakter, string saja) dan header respons (maks 20) direkam di memori dan ikut ekspor HAR/cURL; body biner tidak direkam. Timing resource dibatasi timing-allow-origin untuk cross-origin."
         note.setTextColor(0xFF888888.toInt())
         note.setPadding(0, 24, 0, 0)
         container.addView(note)
@@ -358,8 +394,26 @@ class ForensicsFragment : Fragment() {
         Toast.makeText(requireContext(), "Disalin.", Toast.LENGTH_SHORT).show()
     }
 
-    private fun snapshotStorage() {
-        val js = try {
+    /** Snapshot Resource Timing on-demand (ronde 2 F6d): satu-satunya
+     * cara melihat subresource gambar/skrip/font yang tidak lewat
+     * fetch/XHR. Cross-origin tanpa timing-allow-origin dilapor
+     * browser sebagai durasi/ukuran 0 — itu data browser, bukan
+     * kegagalan parser. */
+    private fun loadResourceTimings() {
+        resourceTimingsMsg = "Memuat…"
+        render()
+        eval(ResourceTimingEntry.SNAPSHOT_SCRIPT) { raw ->
+            resourceTimings = ResourceTimingEntry.parseResourceTimings(raw)
+            resourceTimingsMsg = if (resourceTimings.isEmpty()) {
+                "Tidak ada entri resource timing — halaman mungkin belum memuat subresource, atau durasinya dibatasi timing-allow-origin."
+            } else {
+                "${resourceTimings.size} entri (maks 50 terakhir)."
+            }
+            activity?.runOnUiThread { render() }
+        }
+    }
+
+    private fun snapshotStorage() {        val js = try {
             requireContext().assets.open("storage-snapshot.js").bufferedReader().use { it.readText() }
         } catch (e: Exception) {
             storageDiff = "Gagal membaca storage-snapshot.js."

@@ -2,6 +2,7 @@ package com.bangmujer.mjrbrowser
 
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URL
 
 data class CobaltResult(val filename: String, val url: String)
@@ -12,6 +13,20 @@ data class CobaltResult(val filename: String, val url: String)
  * mengembalikan link media langsung (atau daftar picker).
  */
 class CobaltClient(private val instance: String = "api.cobalt.tools") {
+    /** Proxy teresolusi (F1); null = koneksi langsung seperti konstruktor lama. */
+    private var proxy: Proxy? = null
+
+    /**
+     * Konstruktor proxy (F1, aditif): konstruktor lama dipertahankan;
+     * yang ini menerima [ProxySettings] dari pemanggil yang punya
+     * jalur pengaturan (LinkResolver).
+     */
+    constructor(instance: String, proxySettings: ProxySettings?) : this(instance) {
+        proxy = MjrProxy.resolve(proxySettings)
+    }
+
+    /** Proxy efektif klien ini (untuk tes murni, tanpa jaringan). */
+    internal fun effectiveProxy(): Proxy? = proxy
 
     fun resolve(url: String): List<CobaltResult> {
         val endpoint = "https://$instance/"
@@ -21,7 +36,8 @@ class CobaltClient(private val instance: String = "api.cobalt.tools") {
             put("filenameStyle", "basic")
             put("downloadMode", "auto")
         }.toString()
-        val conn = URL(endpoint).openConnection() as HttpURLConnection
+        // F1: proxy non-null = lewat proxy, tanpa fallback diam-diam.
+        val conn = MjrProxy.openConnection(URL(endpoint), proxy)
         conn.requestMethod = "POST"
         conn.connectTimeout = 30_000
         conn.readTimeout = 30_000

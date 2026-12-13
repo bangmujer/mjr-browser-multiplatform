@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URI
 import java.net.URL
 
@@ -81,8 +82,14 @@ object MegaClient {
         }
     }
 
-    private fun postJson(url: String, body: String): String {
-        val conn = URL(url).openConnection() as HttpURLConnection
+    /** Proxy yang dipakai jalur jaringan (F1); null = langsung (lama). */
+    internal fun proxyFor(settings: ProxySettings?): Proxy? = MjrProxy.resolve(settings)
+
+    private fun postJson(url: String, body: String): String = postJson(url, body, null)
+
+    /** Jalur proxy (F1): proxy non-null = API MEGA lewat proxy, tanpa fallback diam-diam. */
+    private fun postJson(url: String, body: String, proxy: Proxy?): String {
+        val conn = MjrProxy.openConnection(URL(url), proxy)
         conn.requestMethod = "POST"
         conn.connectTimeout = 30_000
         conn.readTimeout = 30_000
@@ -94,10 +101,13 @@ object MegaClient {
         return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
     }
 
+    /** Jalur lama: tanpa pengaturan proxy = koneksi langsung seperti sebelumnya. */
+    fun fileInfo(link: MegaLink): MegaFileInfo = fileInfo(link, null)
+
     /** Minta link unduhan sementara + atribut terenkripsi, lalu buka namanya. */
-    fun fileInfo(link: MegaLink): MegaFileInfo {
+    fun fileInfo(link: MegaLink, proxySettings: ProxySettings?): MegaFileInfo {
         val body = """[{"a":"g","g":1,"ssl":2,"p":"${link.nodeId}"}]"""
-        val text = postJson("https://$API_HOST/cs?id=0", body)
+        val text = postJson("https://$API_HOST/cs?id=0", body, proxyFor(proxySettings))
         val root = JSONObject(text)
         if (root.has("e")) throw IllegalStateException("MEGA error ${root.get("e")}")
         val dl = root.optString("g", "")
@@ -187,10 +197,14 @@ object MegaClient {
         return null
     }
 
+    /** Jalur lama: tanpa pengaturan proxy = koneksi langsung seperti sebelumnya. */
+    fun folderFiles(handle: String, rootKey: ByteArray): List<MegaFolderNode> =
+        folderFiles(handle, rootKey, null)
+
     /** Daftar file di folder publik MEGA (POST {"a":"f","c":1,"r":1}). */
-    fun folderFiles(handle: String, rootKey: ByteArray): List<MegaFolderNode> {
+    fun folderFiles(handle: String, rootKey: ByteArray, proxySettings: ProxySettings?): List<MegaFolderNode> {
         val id = System.currentTimeMillis() % 1_000_000_000
-        val text = postJson("https://$API_HOST/cs?id=$id&n=$handle", """[{"a":"f","c":1,"r":1}]""")
+        val text = postJson("https://$API_HOST/cs?id=$id&n=$handle", """[{"a":"f","c":1,"r":1}]""", proxyFor(proxySettings))
         val list = JSONArray(text)
         if (list.length() == 0) throw IllegalStateException("MEGA tidak memberi daftar folder.")
         val first = list.get(0)
@@ -273,11 +287,14 @@ object MegaClient {
         return files
     }
 
+    /** Jalur lama: tanpa pengaturan proxy = koneksi langsung seperti sebelumnya. */
+    fun folderFileUrl(node: MegaFolderNode): String = folderFileUrl(node, null)
+
     /** Link unduhan langsung untuk satu file di folder publik. */
-    fun folderFileUrl(node: MegaFolderNode): String {
+    fun folderFileUrl(node: MegaFolderNode, proxySettings: ProxySettings?): String {
         val id = System.currentTimeMillis() % 1_000_000_000
         val body = """[{"a":"g","g":1,"ssl":2,"n":"${node.handle}"}]"""
-        val text = postJson("https://$API_HOST/cs?id=$id&n=${node.rootHandle}", body)
+        val text = postJson("https://$API_HOST/cs?id=$id&n=${node.rootHandle}", body, proxyFor(proxySettings))
         val list = JSONArray(text)
         if (list.length() == 0) throw IllegalStateException("MEGA tidak memberi link unduhan.")
         val first = list.get(0)

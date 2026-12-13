@@ -256,7 +256,17 @@ object ForensicStore {
             res.put("status", e.detail.optInt("status", 0))
             res.put("statusText", "")
             res.put("httpVersion", "HTTP/1.1")
-            res.put("headers", JSONArray())
+            // Ronde 2 (F6d): header respons yang direkam perekam
+            // (responseHeaders, maks 20) masuk HAR; request header
+            // tidak direkam utuh, jadi tetap kosong — jujur, bukan diisi.
+            val respHeaders = JSONArray()
+            val rh = e.detail.optJSONObject("responseHeaders")
+            if (rh != null) {
+                for (k in rh.keys()) {
+                    respHeaders.put(JSONObject().put("name", k).put("value", rh.optString(k, "")))
+                }
+            }
+            res.put("headers", respHeaders)
             res.put("cookies", JSONArray())
             val content = JSONObject()
             content.put("size", -1)

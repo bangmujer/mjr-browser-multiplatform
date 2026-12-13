@@ -569,7 +569,12 @@ class DownloadManager(private val context: Context) {
             key = link.key
             nodeId = link.nodeId
         }
-        val info = MegaClient.fileInfo(MegaLink(nodeId, key))
+        // F1: info file MEGA lewat proxy pengaturan yang sama (dibaca segar).
+        val megaSettings = MjrSettings(context)
+        val info = MegaClient.fileInfo(
+            MegaLink(nodeId, key),
+            ProxySettings(megaSettings.proxyEnabled, megaSettings.proxyHost, megaSettings.proxyPort, megaSettings.proxyType)
+        )
         job.title = info.name
         job.size = info.size
         if (job.filePath == null) job.filePath = targetPathFor(job)

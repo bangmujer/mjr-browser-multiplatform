@@ -318,6 +318,10 @@ class AiFragment : Fragment() {
         private val settings get() = MjrSettings(requireContext())
         private fun browser() = activity.browserFragment()
 
+        /** Proxy untuk fetch_url (F1): dibaca segar dari MjrSettings tiap akses. */
+        override val proxySettings: ProxySettings?
+            get() = ProxySettings(settings.proxyEnabled, settings.proxyHost, settings.proxyPort, settings.proxyType)
+
         override val documentsDir get() = requireContext().filesDir
         override val downloadsDir get() = manager.downloadDir
         override val version: String
@@ -370,7 +374,8 @@ class AiFragment : Fragment() {
 
         override fun addDownload(url: String, fileName: String?): String {
             return try {
-                val result = LinkResolver.resolveLink(url, settings.teraboxNdus, settings.cobaltInstance)
+                val result = LinkResolver.resolveLink(url, settings.teraboxNdus, settings.cobaltInstance,
+                    ProxySettings(settings.proxyEnabled, settings.proxyHost, settings.proxyPort, settings.proxyType))
                 val c = result.candidates.firstOrNull()
                     ?: return "Tidak ada media yang bisa diunduh dari link itu."
                 val job = manager.enqueue(fileName ?: c.title, c.url, c.ext, c.size, result.platform.label, c.quality)
