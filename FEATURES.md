@@ -1,10 +1,10 @@
-# Features — MJR Browser (multiplatform) v0.8.2 (native)
+# Features — MJR Browser (multiplatform) v0.8.3 (native)
 
 Every feature below is implemented in the code. Anything not listed here is not in the app. Features marked **not ported yet** exist in the retired Flutter app (v0.3.0) but not in the native apps.
 
 ## Browser
 
-- WebView on Android (system WebView), Windows (Chromium via CefSharp 156), Linux (CEF 120 via CefGlue, off-screen rendering) — same 22 shared JS files and the same 4 JS channels (`MjrLog` / `MjrMedia` / `MjrShare` / `MjrDevTools`) on all three: Windows binds them with CefSharp's JavaScript object repository, Linux with a V8 extension + process message (CefGlue has no message router), Android with `addJavascriptInterface`. No loopback bridge anywhere.
+- WebView on Android (system WebView), Windows (Chromium via CefSharp 156), Linux (CEF 120 via CefGlue, off-screen rendering) — same 23 shared JS files and the same 4 JS channels (`MjrLog` / `MjrMedia` / `MjrShare` / `MjrDevTools`) on all three: Windows binds them with CefSharp's JavaScript object repository, Linux with a V8 extension + process message (CefGlue has no message router), Android with `addJavascriptInterface`. No loopback bridge anywhere.
 - Start page (v0.7.0): favorites grid (8 collapsed / "Lihat Semua"), 6 search engines (Google default), voice search, privacy card (distinct hosts in 7 days + adblock status — no fabricated blocked counts), reading section (first 4), recent (latest per host, top 4, relative day in id-ID), frequent (top 4 by visit count), recommended 8 curated sites. New tab = start page; closing the last tab resets to a fresh start page.
 - Reading list (v0.7.0): save the current page (dedupe by URL), mark read, clear read, newest first; stored in `mjr-reading-list.json` (since v0.8.1; old `mdm-*.json` files are migrated automatically on first launch).
 - Per-site zoom (v0.7.0): 50–200% in 10% steps, per host (exact → www-insensitive/subdomain match), applied live without reload + pinch-zoom viewport fix script.
@@ -22,7 +22,7 @@ Every feature below is implemented in the code. Anything not listed here is not 
 - "Unduh link ini" sends the current page URL to the Unduh tab resolver.
 - Floating DevTools + Media buttons that hide with the chrome on scroll down (v1.1.8).
 - Lift script: keeps bottom bars, dialogs, and drawers reachable above the chrome; docked bottom sheets are never lifted (v1.1.11); MediaFire empty bars are not lifted; general hide guard refuses root containers and real-content containers (v1.1.10); Terabox video/player containers are never hidden (v1.1.12).
-- Userscripts: Gallery Unlock (open the gallery instead of the camera for file inputs; optional JPEG ±1600px compression with EXIF stripped), AdBlock (element hiding), timer bypass (countdown overlays, Skip/Continue), Terabox cleanup + floating "Unduh di MJR Browser" button on Terabox share pages.
+- Userscripts: Gallery Unlock (open the gallery instead of the camera for file inputs; optional JPEG ±1600px compression with EXIF stripped; picked files also stashed as `__mjrOriginalFiles` for the future meter reader), Auto Normal v13 (inspection form on 10.128.4.218 only: Normal options, routine values, 24/25 + 0-8 choosers, unbalance panel; "Baca meter" button stays hidden until a native meter bridge exists), AdBlock (element hiding), timer bypass (countdown overlays, Skip/Continue), Terabox cleanup + floating "Unduh di MJR Browser" button on Terabox share pages.
 - Browser AI panel: ask about the current page (page text up to 4000 chars as context).
 - Password autofill from the password manager; web forensics sheet (with live network recorder); page-source download; save page offline; WiFi file sharing.
 
@@ -64,6 +64,7 @@ Every feature below is implemented in the code. Anything not listed here is not 
 ## AI
 
 - OpenAI-compatible chat (bring your own key + base URL + model; model list from `/v1/models`).
+- Named AI providers (v0.8.3, Android only — desktop still uses the single OpenAI-compatible endpoint): Gemini (native `generateContent` API), ChatGPT, Claude (native Messages API, max 2048 tokens), Balitech (fixed `balitechsolution.com/v3` gateway), Meta API (fixed `api.meta.ai/v1`: Muse Ember 1.1/1.0, Wonder 1.0), and Custom (user base URL). Each provider has its own key in SecretStore and its own model; catalogs are copied from the iOS catalogs, any model id can still be typed manually, and "Muat daftar model" falls back to the catalog when the live list fails. Token usage (in/out + thinking tokens when the provider reports them) is shown per assistant message. Whisper video transcription still uses the Custom endpoint/key only.
 - Sessions saved locally; one image/file attachment per question (photos downscaled to JPEG ≤1600px, EXIF stripped when compression is on; small text files included as text). On desktop the native apps send image attachments as-is (no resize); Android resizes to ≤1600px JPEG q85.
 - Voice input (v0.6.0): desktop records the mic via ffmpeg (dshow on Windows, pulse then alsa on Linux) and transcribes via the same Whisper provider as chat — ffmpeg is not bundled, the UI refuses with an install message when it is missing; Android uses the system `SpeechRecognizer` (id-ID, needs microphone permission).
 - Markdown answers (v0.6.0): assistant replies render as Markdown (headings, bold/italic/code/links, code blocks, lists, quotes, rules) — WPF inlines on Windows, Pango markup on Linux, `Html.fromHtml` on Android.

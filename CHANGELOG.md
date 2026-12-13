@@ -1,5 +1,19 @@
 # Changelog — MJR Browser (multiplatform)
 
+## 0.8.3
+
+### Added
+- **Auto Normal v13 (Batch A, port iOS v1.2.79)**: `native/shared-js/auto-normal.js` — port verbatim dari `AutoNormalScript.swift` iOS (dedent + host guard di dalam script, karena injeksi Android/C# berjalan di semua halaman; hanya `10.128.4.218` yang disentuh): opsi Normal, angka rutin (lampu 0, frekuensi 50, suhu terminal 27, terminal PLC 27), chooser suhu ruangan 24/25 + filter kapasitor 0–8, panel rasio unbalance (Max - Min) / Total di dalam kartu arus tiga fasa. Diuji harness DOM 10/10 (host guard, isi lampu, klik Normal, chooser 24, panel 288/278/285 → 1,2% / 0,012, tegangan tidak kena panel, tombol meter tersembunyi tanpa bridge). Terdaftar di `UserscriptManager` (Android + C#) dan `MjrJsBridge`/`BrowserScripts` — saklarnya "auto-normal", default aktif.
+- **Gallery Unlock stash (Batch A, port iOS v11)**: `gallery-unlock.js` kini menyimpan file yang dipilih di `__mjrOriginalFiles` pada elemen input (capture-phase `change` listener + scan awal/observer), supaya pembaca meter kelak memakai piksel asli lewat properti yang sama seperti iOS. Klik tidak dibajak dan tidak ada kompresi JS di Android — picker sistem + jalur upload tidak berubah; file yang dipilih memang file aslinya.
+- **Provider AI bernama (Batch A, Android only, port iOS BrowserAI.swift)**: `AiProvider.kt` — Gemini (native generateContent, default gemini-3.6-flash), ChatGPT, Claude (native Messages API, max_tokens 2048), Balitech (gateway tetap), Meta API (api.meta.ai/v1, Muse Ember 1.1 default / 1.0 / Wonder 1.0), Custom (base URL pengguna, perilaku lama dipertahankan sebagai default). Kunci per provider di SecretStore (`mjr_ai_key_*`, kunci lama `mjr_ai_key` tetap milik Custom), model per provider, katalog disalin dari iOS. `AiClient` kini memanggil API tiap provider dengan bentuk request/response aslinya dan mem-parse token usage + thinking tokens; `AiFragment` menampilkan provider spinner + endpoint tetap + catatan per provider, dan baris token menampilkan token berpikir bila dilaporkan. Diuji `V083Test` (request/response Gemini/Claude/OpenAI + katalog + parser daftar model). Mode agen tetap berbasis JSON teks, jadi jalan di semua provider.
+- Versi 0.8.3 di semua tempat (file `VERSION`, `versionName` APK, `MjrVersion.Current` desktop).
+
+### Notes
+- **Tombol "Baca meter" Auto Normal BELUM aktif di Android.** Script hanya menampilkannya kalau ada bridge native (`window.MjrMeterOCR`, Batch E) — bridge itu belum dibuat, jadi tombol tidak muncul dan tidak ada OCR yang dipalsukan. Isi form + chooser + panel unbalance yang jalan di Batch A; baca meter, konfirmasi, cek AVG, dan aturan format (tegangan 3 digit dkk.) adalah Batch E.
+- **Kunci per provider belum masuk vault Backup & Restore** (vault masih membawa kunci Custom lama saja) — kunci Gemini/Meta/dll. harus diisi ulang setelah restore. Whisper/transkrip video juga masih memakai endpoint + kunci Custom saja.
+- **Belum terverifikasi di perangkat.** Build lokal tidak dijalankan (tidak ada JDK/Android SDK di mesin ini); verifikasi lewat CI `build.yml` di GitHub. Akurasi Gemini/Claude/Meta API di chat Android dan perilaku Auto Normal di halaman inspeksi LAN sungguhan wajib dibuktikan lewat tes perangkat Mujer sebelum dipercaya.
+- Desktop (Windows/Linux) ikut mendapat Auto Normal + Gallery stash lewat shared-js yang sama, tapi provider AI bernama belum di-port ke C# — desktop masih satu endpoint OpenAI-compatible seperti sebelumnya.
+
 ## 0.8.2
 
 ### Added
