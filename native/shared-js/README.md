@@ -30,6 +30,7 @@ three native apps inject the SAME files — no per-platform rewrite:
 | `forensic-recorder.js` | `forensic_recorder.dart` | Records fetch/XHR/WebSocket/crypto/EME events. |
 | `storage-snapshot.js` | `storageSnapshotJs` | Storage snapshot helper for forensics. |
 | `collect-offline-page.js` | `save_source.dart` | Collects the current page for offline saving. |
+| `auto-normal.js` | `AutoNormalScript.swift` (iOS v13) | Auto Normal inspection form: Normal options, routine values, 24/25 + 0-8 choosers, unbalance panel. Host-guarded to `10.128.4.218` inside the script. Meter button needs a native `MjrMeterOCR` bridge (not present yet — Batch E). |
 
 ## Regenerating
 
