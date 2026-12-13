@@ -52,6 +52,219 @@ public sealed class DownloadEngine
         return total;
     }
 
+    // --- Overload per-job dari ekstensi browser (bagian 3a, aditif) ---
+    // Overload/signature yang lama tidak diubah; jalur ini hanya dipakai
+    // DownloadManager untuk job yang membawa ExtensionRequestContext.
+    // Referrer/user-agent/cookie/header diterapkan per-request; tanpa
+    // konteks, request memakai default engine (perilaku lama).
+
+    /// <summary>Terapkan konteks per-job ke satu request. CR/LF sudah ditolak di intake; TryAddWithoutValidation dipakai agar nilai cookie apa adanya lolos tanpa normalisasi ulang.</summary>
+    private static void ApplyContext(HttpRequestMessage req, ExtensionRequestContext context)
+    {
+        if (!string.IsNullOrWhiteSpace(context.Referrer))
+        {
+            try { req.Headers.Referrer = new Uri(context.Referrer); } catch { }
+        }
+        if (!string.IsNullOrWhiteSpace(context.UserAgent))
+        {
+            try { req.Headers.UserAgent.ParseAdd(context.UserAgent); } catch { }
+        }
+        var cookieFromHeaders = false;
+        foreach (var (name, value) in context.Headers)
+        {
+            if (string.Equals(name, "Cookie", StringComparison.OrdinalIgnoreCase)) cookieFromHeaders = true;
+            if (string.Equals(name, "Host", StringComparison.OrdinalIgnoreCase)) continue;
+            try { req.Headers.TryAddWithoutValidation(name, value); } catch { }
+        }
+        if (!cookieFromHeaders && !string.IsNullOrEmpty(context.Cookies))
+        {
+            try { req.Headers.TryAddWithoutValidation("Cookie", context.Cookies); } catch { }
+        }
+    }
+
+    /// <summary>Probe dengan konteks per-job (referrer/cookie/header ikut probe Range 1-byte).</summary>
+    public async Task<(long Total, bool AcceptRanges)> ProbeAsync(
+        string url, CancellationToken ct, ExtensionRequestContext context)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        ApplyContext(req, context);
+        req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 0);
+        using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        var total = res.Content.Headers.ContentRange?.Length
+            ?? res.Content.Headers.ContentLength ?? -1;
+        var accept = res.StatusCode == HttpStatusCode.PartialContent
+            || (res.Headers.TryGetValues("Accept-Ranges", out var values)
+                && values.Any(v => v.Contains("bytes", StringComparison.OrdinalIgnoreCase)));
+        return (total, accept);
+    }
+
+    /// <summary>
+    /// Unduh dengan konteks per-job. Bila konteks membawa body POST:
+    /// single-connection POST tanpa resume/Range (server form download).
+    /// Selain itu: cerminan jalur GET yang lama (probe → segmen paralel →
+    /// fallback single-connection bila server mengabaikan Range), dengan
+    /// konteks diterapkan di tiap request.
+    /// </summary>
+    public async Task DownloadAsync(
+        string url,
+        string targetPath,
+        IProgress<(long Downloaded, long Total)>? progress,
+        CancellationToken ct,
+        ExtensionRequestContext context)
+    {
+        if (context.HasPostBody)
+        {
+            await DownloadPostAsync(url, targetPath, progress, ct, context);
+            return;
+        }
+
+        var (total, acceptRanges) = await ProbeAsync(url, ct, context);
+        var dir = Path.GetDirectoryName(targetPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+        long existing = File.Exists(targetPath) ? new FileInfo(targetPath).Length : 0;
+        var supportsRange = acceptRanges && total > 0 && existing < total;
+
+        if (!supportsRange || total <= 0)
+        {
+            long singleReceived = 0;
+            await DownloadSegmentWithContextAsync(
+                url, targetPath, 0, null,
+                b => progress?.Report((singleReceived += b, total)), ct, context);
+            return;
+        }
+
+        const long segmentSize = 1024 * 1024;
+        var remaining = total - existing;
+        var segments = (int)Math.Min(Connections, (remaining + segmentSize - 1) / segmentSize);
+        var partPaths = new string[segments];
+
+        long receivedSoFar = existing;
+        void OnSegmentBytes(long b)
+        {
+            var r = Interlocked.Add(ref receivedSoFar, b);
+            progress?.Report((r, total));
+        }
+
+        try
+        {
+            var tasks = new Task[segments];
+            for (var i = 0; i < segments; i++)
+            {
+                var start = existing + i * segmentSize;
+                var end = Math.Min(total - 1, start + segmentSize - 1);
+                if (i == segments - 1) end = total - 1;
+                var part = targetPath + $".part{i}";
+                partPaths[i] = part;
+                var s = start; var e = end; var p = part;
+                tasks[i] = DownloadSegmentWithContextAsync(url, p, s, e, OnSegmentBytes, ct, context);
+            }
+            await Task.WhenAll(tasks);
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("Range diabaikan"))
+        {
+            foreach (var part in partPaths)
+            {
+                try { if (File.Exists(part)) File.Delete(part); } catch { }
+            }
+            Interlocked.Exchange(ref receivedSoFar, 0);
+            await DownloadSegmentWithContextAsync(url, targetPath, 0, null, OnSegmentBytes, ct, context);
+            progress?.Report((total, total));
+            ProgressChanged?.Invoke(total, total);
+            return;
+        }
+
+        await using var outStream = new FileStream(targetPath, FileMode.OpenOrCreate, FileAccess.Write);
+        outStream.Seek(existing, SeekOrigin.Begin);
+        foreach (var part in partPaths)
+        {
+            await using var partStream = new FileStream(part, FileMode.Open, FileAccess.Read);
+            await partStream.CopyToAsync(outStream, ct);
+            File.Delete(part);
+        }
+        progress?.Report((total, total));
+        ProgressChanged?.Invoke(total, total);
+    }
+
+    /// <summary>Single-connection POST (tanpa Range/resume): body dari konteks, Content-Type dari header bila ada.</summary>
+    private async Task DownloadPostAsync(
+        string url,
+        string targetPath,
+        IProgress<(long Downloaded, long Total)>? progress,
+        CancellationToken ct,
+        ExtensionRequestContext context)
+    {
+        var dir = Path.GetDirectoryName(targetPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        using var req = new HttpRequestMessage(HttpMethod.Post, url);
+        ApplyContext(req, context);
+        var content = new ByteArrayContent(context.PostBody ?? []);
+        if (context.Headers.TryGetValue("Content-Type", out var contentType)
+            && !string.IsNullOrWhiteSpace(contentType))
+        {
+            try { content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(contentType); } catch { }
+        }
+        req.Content = content;
+        using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        res.EnsureSuccessStatusCode();
+        var total = res.Content.Headers.ContentLength ?? -1;
+        await using var net = await res.Content.ReadAsStreamAsync(ct);
+        await using var file = new FileStream(targetPath, FileMode.Create, FileAccess.Write);
+        var buffer = new byte[81920];
+        long received = 0;
+        int read;
+        while ((read = await net.ReadAsync(buffer, ct)) > 0)
+        {
+            await file.WriteAsync(buffer.AsMemory(0, read), ct);
+            received += read;
+            progress?.Report((received, total));
+        }
+        progress?.Report((received, total > 0 ? total : received));
+        ProgressChanged?.Invoke(received, total > 0 ? total : received);
+    }
+
+    /// <summary>Cerminan DownloadSegmentAsync dengan konteks per-job (retry 1x bila segmen kosong; 200 atas Range = InvalidOperationException seperti jalur lama).</summary>
+    private async Task DownloadSegmentWithContextAsync(
+        string url,
+        string path,
+        long start,
+        long? end,
+        Action<long>? onBytes,
+        CancellationToken ct,
+        ExtensionRequestContext context)
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            ApplyContext(req, context);
+            var rangeRequested = end.HasValue || start > 0;
+            if (rangeRequested)
+            {
+                req.Headers.Range = end.HasValue
+                    ? new System.Net.Http.Headers.RangeHeaderValue(start, end.Value)
+                    : new System.Net.Http.Headers.RangeHeaderValue(start, null);
+            }
+            using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (rangeRequested && res.StatusCode == HttpStatusCode.OK)
+            {
+                throw new InvalidOperationException("Range diabaikan server (HTTP 200, bukan 206).");
+            }
+            res.EnsureSuccessStatusCode();
+            await using var net = await res.Content.ReadAsStreamAsync(ct);
+            await using var file = new FileStream(path, FileMode.Create, FileAccess.Write);
+            var buffer = new byte[81920];
+            long landed = 0;
+            int read;
+            while ((read = await net.ReadAsync(buffer, ct)) > 0)
+            {
+                await file.WriteAsync(buffer.AsMemory(0, read), ct);
+                landed += read;
+                onBytes?.Invoke(read);
+            }
+            if (landed > 0 || attempt == 1) return;
+        }
+    }
+
     /// <summary>Unduh satu URL ke <paramref name="targetPath"/> (resume bila file sudah ada).</summary>
     public async Task DownloadAsync(
         string url,

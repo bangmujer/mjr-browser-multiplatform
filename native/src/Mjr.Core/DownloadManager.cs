@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Mjr.Core;
 
@@ -43,6 +44,19 @@ public sealed class DownloadJob
 
     /// <summary>Kecepatan sesaat (byte/detik), dihitung dari jendela 500 ms.</summary>
     public long SpeedBps { get; set; }
+
+    /// <summary>Referrer per-job dari ekstensi browser (bagian 3a, aditif; null = perilaku lama).</summary>
+    public string? Referrer { get; set; }
+    /// <summary>User-Agent per-job dari ekstensi browser (bagian 3a, aditif; null = default engine).</summary>
+    public string? UserAgent { get; set; }
+    /// <summary>
+    /// Konteks request transient per-job (cookie/header/post body dari ekstensi).
+    /// JsonIgnore: tidak pernah tersimpan ke file antrean — cookie/post body
+    /// tidak bertahan di disk, dan job yang dipulihkan setelah restart jalan
+    /// tanpa konteks (perilaku lama). Dibersihkan saat job selesai.
+    /// </summary>
+    [JsonIgnore]
+    public ExtensionRequestContext? RequestContext { get; set; }
 
     public double Progress => Size > 0 ? Math.Clamp((double)Received / Size, 0, 1) : 0;
 }
@@ -180,6 +194,45 @@ public sealed class DownloadManager
             IsMegaEncrypted = isMegaEncrypted,
             MegaNodeId = megaNodeId,
             MegaKeyB64 = megaKeyB64,
+        };
+        lock (_lock) Jobs.Insert(0, job);
+        Save();
+        Notify();
+        Pump();
+        return job;
+    }
+
+    /// <summary>
+    /// Enqueue dengan konteks request per-job (bagian 3a, overload BARU —
+    /// <see cref="Enqueue"/> yang lama tidak diubah). Dipakai
+    /// <see cref="ExtensionIntake"/> untuk job dari ekstensi browser:
+    /// referrer/user-agent dicerminkan ke field job, cookie/header/post body
+    /// dibawa transient lewat <see cref="DownloadJob.RequestContext"/>.
+    /// Konteks dipasang SEBELUM Pump (bukan lewat <see cref="Enqueue"/>,
+    /// yang memanggil Pump di dalamnya) supaya job tidak sempat mulai
+    /// tanpa konteks. Isi job sama persis dengan <see cref="Enqueue"/>.
+    /// </summary>
+    public DownloadJob EnqueueWithRequestContext(
+        string title,
+        string url,
+        string ext = "",
+        long size = 0,
+        string platformLabel = "",
+        string quality = "",
+        ExtensionRequestContext? context = null)
+    {
+        var job = new DownloadJob
+        {
+            Id = DateTime.UtcNow.Ticks.ToString(),
+            Title = title,
+            Url = url,
+            Ext = ext,
+            Size = size,
+            PlatformLabel = platformLabel,
+            Quality = quality,
+            Referrer = context?.Referrer,
+            UserAgent = context?.UserAgent,
+            RequestContext = context,
         };
         lock (_lock) Jobs.Insert(0, job);
         Save();
@@ -396,7 +449,13 @@ public sealed class DownloadManager
             }
             // DownloadEngine menangani sendiri server yang berbohong soal Range
             // (probe bilang dukung, segmen dijawab 200): mulai ulang single-connection.
-            await _engine.DownloadAsync(job.Url, job.FilePath!, progress, cts.Token);
+            // Bagian 3a: job dari ekstensi membawa konteks per-job (referrer/
+            // cookie/header/post body) → overload baru; tanpa konteks, jalur
+            // lama di bawah dipakai apa adanya (perilaku lama dipertahankan).
+            if (job.RequestContext != null)
+                await _engine.DownloadAsync(job.Url, job.FilePath!, progress, cts.Token, job.RequestContext);
+            else
+                await _engine.DownloadAsync(job.Url, job.FilePath!, progress, cts.Token);
             await CompleteAndMaybeMergeAsync(job);
         }
         catch (OperationCanceledException)
@@ -487,6 +546,10 @@ public sealed class DownloadManager
             }
         }
         // Bagian merge tidak masuk riwayat sendiri — file gabungannya yang dicatat (TryMergePairAsync).
+        // Bagian 3a: konteks per-job (cookie/post body) dibersihkan begitu
+        // job benar-benar selesai (checksum lolos) — tidak bertahan di
+        // memori melewati unduhan; job yang gagal mempertahankannya untuk retry.
+        job.RequestContext = null;
         if (job.MergeGroupId != null) return;
         var size = job.Size > 0 ? job.Size : job.Received;
         HistoryStore.Add(new HistoryItem(

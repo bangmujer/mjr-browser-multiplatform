@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Mjr.Core;
 
@@ -78,6 +79,59 @@ public sealed class MjrSettings
     /// Linux: dimuat langsung lewat CefGlue, daftar ini hanya cadangan.
     /// </summary>
     public List<string> UnpackedExtensionPaths { get; set; } = new();
+
+    // --- Ekstensi browser: aturan capture + registrasi host (bagian 3c/3e/3f, aditif) ---
+    // Nama JSON snake_case = nama upstream CaptureRules/Settings supaya host
+    // (bagian 1) yang membaca file settings yang sama menemukan field yang
+    // sama. File: mjr_settings.json di DownloadPaths.AppDataFolder
+    // (Windows %APPDATA%\MisterDownloadManager, Linux ~/.config/MisterDownloadManager).
+    // Default mengikuti upstream; perilaku lama dipertahankan karena tidak
+    // ada host/ekstensi yang menangkap apa pun sebelum host didaftarkan.
+    /// <summary>Integrasi browser lanjutan (upstream "advanced_integration"); mati = host menolak semua hand-off.</summary>
+    [JsonPropertyName("advanced_integration")]
+    public bool AdvancedIntegration { get; set; } = true;
+    /// <summary>On/off per browser (upstream "browsers"): nama browser → tangkap dari browser itu? Tidak ada di daftar = diizinkan.</summary>
+    [JsonPropertyName("browsers")]
+    public Dictionary<string, bool> CaptureBrowsers { get; set; } = new();
+    /// <summary>Tipe file yang diambil, dipisah spasi, pola "R0*" = awalan (upstream "auto_types").</summary>
+    [JsonPropertyName("auto_types")]
+    public string CaptureAutoTypes { get; set; } = CaptureRules.DefaultAutoTypes;
+    /// <summary>Situs yang dikecualikan, dipisah spasi, "*.example.com" = subdomain juga (upstream "excluded_sites").</summary>
+    [JsonPropertyName("excluded_sites")]
+    public string CaptureExcludedSites { get; set; } = CaptureRules.DefaultExcludedSites;
+    /// <summary>Alamat yang dibiarkan ke browser, cocok persis per URL (upstream "excluded_addresses").</summary>
+    [JsonPropertyName("excluded_addresses")]
+    public List<string> CaptureExcludedAddresses { get; set; } = new();
+    /// <summary>Ambil juga tipe yang akan dibuka browser sendiri (upstream "capture_opened").</summary>
+    [JsonPropertyName("capture_opened")]
+    public bool CaptureOpened { get; set; } = true;
+    /// <summary>File lebih kecil dari ini (KB) dibiarkan ke browser; 0 = semua ukuran (upstream "capture_min_kb").</summary>
+    [JsonPropertyName("capture_min_kb")]
+    public long CaptureMinKb { get; set; } = 0;
+    /// <summary>Keputusan handler torrent upstream ("torrent_handler"): null = belum diputuskan = diambil. Mengalahkan <see cref="TakesTorrents"/>.</summary>
+    [JsonPropertyName("torrent_handler")]
+    public bool? CaptureTorrentHandler { get; set; }
+    /// <summary>Ambil file .torrent (efektif bila <see cref="CaptureTorrentHandler"/> null).</summary>
+    [JsonPropertyName("takes_torrents")]
+    public bool TakesTorrents { get; set; } = true;
+    /// <summary>Ambil link magnet.</summary>
+    [JsonPropertyName("takes_magnets")]
+    public bool TakesMagnets { get; set; } = true;
+    /// <summary>"Jangan tanya lagi" penawaran ekstensi (upstream "extension_never_ask").</summary>
+    [JsonPropertyName("extension_never_ask")]
+    public bool ExtensionNeverAsk { get; set; }
+    /// <summary>ID ekstensi Chromium yang didaftarkan pengguna (Load Unpacked) → allowed_origins manifest host. Banyak ID didukung.</summary>
+    [JsonPropertyName("extension_host_ids")]
+    public List<string> ExtensionHostIds { get; set; } = new();
+    /// <summary>ID add-on Firefox MJR (bagian 1); kosong = belum ditentukan.</summary>
+    [JsonPropertyName("extension_firefox_id")]
+    public string ExtensionFirefoxId { get; set; } = "";
+    /// <summary>Path exe host (Mjr.NativeHost.exe) bila tidak di samping exe app; kosong = auto-detect.</summary>
+    [JsonPropertyName("extension_host_exe_path")]
+    public string ExtensionHostExePath { get; set; } = "";
+    /// <summary>Penawaran satu-kali setelah registrasi host sudah ditampilkan (jendela Ekstensi Browser itu sendiri).</summary>
+    [JsonPropertyName("extension_registration_offer_shown")]
+    public bool ExtensionRegistrationOfferShown { get; set; }
 
     public bool IsBuiltinEnabled(string id) =>
         !BuiltinScripts.TryGetValue(id, out var v) || v;
