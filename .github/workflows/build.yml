@@ -23,6 +23,7 @@ jobs:
           dotnet-version: "8.0.x"
       - run: dotnet build native/Mjr.sln -c Release --nologo
       - run: dotnet publish native/src/Mjr.Windows/Mjr.Windows.csproj -c Release -r win-x64 --self-contained true -o publish-windows-native --nologo
+            - run: dotnet publish native/src/Mjr.NativeHost/Mjr.NativeHost.csproj -c Release -r win-x64 --self-contained true -o publish-windows-native --nologo
       - run: choco install innosetup -y
       - run: |
           $ver = (Get-Content VERSION -Raw).Trim()
