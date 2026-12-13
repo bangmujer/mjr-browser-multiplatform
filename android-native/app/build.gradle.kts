@@ -34,6 +34,17 @@ android {
     buildFeatures {
         viewBinding = true
     }
+    packaging {
+        jniLibs {
+            // CI :app:packageDebug (IncrementalSplitterRunnable) gagal
+            // intermiten sejak native lib ML Kit OCR masuk (run #379-#382
+            // merah, #383 lolos, #384 kambuh; tanpa nested cause di log).
+            // Legacy packaging menghindari jalur packaging inkremental
+            // untuk .so. Build lokal tanpa ini sukses, jadi ini murni
+            // penyesuaian packaging CI; perilaku app tidak berubah.
+            useLegacyPackaging = true
+        }
+    }
     // Shared browser JS: satu sumber di native/shared-js, dicopy ke assets
     // saat build (bukan duplikat di repo). Regenerasi: tools/extract-shared-js.py
     sourceSets {
