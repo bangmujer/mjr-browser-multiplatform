@@ -27,6 +27,7 @@ three native apps inject the SAME files — no per-platform rewrite:
 | `terabox-share-button.js` | `teraboxShareButtonScript` | Floating "Unduh di MJR Browser" button on Terabox share pages. |
 | `terabox-stream.js` | `teraboxStreamScript` | Terabox stream without login (`__INITIAL_STATE__` + HMAC-SHA1). |
 | `generic-stream.js` | `genericStreamScript` | Generic `.m3u8` / `.mp4` stream detection + inline player. |
+| `tracking-protection.js` | — (ronde 2 F6b, baru) | Blocks fetch/XHR/sendBeacon to curated tracker hosts — only when native sets `window.__mjrTrackingStrict`; otherwise a no-op. Injected before `intercept.js`. Does not block `<script>`/`<img>`/navigation. |
 | `forensic-recorder.js` | `forensic_recorder.dart` | Records fetch/XHR/WebSocket/crypto/EME events. |
 | `storage-snapshot.js` | `storageSnapshotJs` | Storage snapshot helper for forensics. |
 | `collect-offline-page.js` | `save_source.dart` | Collects the current page for offline saving. |

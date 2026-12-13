@@ -47,6 +47,43 @@
       return name ? [name] : [];
     } catch (_) { return []; }
   }
+  // Ronde 2 (F6d): pratinjau body request + header respons.
+  // Best-effort, tidak pernah melempar: body hanya string (bukan
+  // FormData/blob/ArrayBuffer), dipotong 500 karakter, dan hanya
+  // hidup di memori rekaman sampai pengguna mengekspornya sendiri.
+  // Header respons dipotong 200 karakter per nilai, maks 20 header.
+  function shortBody(b) {
+    try {
+      if (typeof b !== 'string' || !b) return '';
+      return b.slice(0, 500);
+    } catch (_) { return ''; }
+  }
+  function responseHeadersOf(headers) {
+    var out = {};
+    try {
+      var n = 0;
+      headers.forEach(function (v, k) {
+        if (n >= 20) return;
+        out[String(k)] = String(v).slice(0, 200);
+        n++;
+      });
+    } catch (_) {}
+    return out;
+  }
+  function parseResponseHeaders(text) {
+    var out = {};
+    try {
+      var lines = String(text || '').split('\r\n');
+      var n = 0;
+      for (var i = 0; i < lines.length; i++) {
+        var idx = lines[i].indexOf(':');
+        if (idx <= 0 || n >= 20) continue;
+        out[lines[i].slice(0, idx).trim()] = lines[i].slice(idx + 1).trim().slice(0, 200);
+        n++;
+      }
+    } catch (_) {}
+    return out;
+  }
   // ---- fetch ----
   var _fetch = window.fetch;
   if (_fetch) {
@@ -69,12 +106,19 @@
         cNames = cookieNamesOf((init && init.headers) || (input && input.headers));
       } catch (_) {}
       var jwt = sniffJwt(auth || url);
+      var reqBody = '';
+      try {
+        reqBody = shortBody((init && init.body) || (input && typeof input !== 'string' && input.body) || '');
+      } catch (_) {}
       return _fetch.apply(this, arguments).then(function (res) {
         var scNames = [];
+        var respHeaders = {};
         try { scNames = setCookieNamesOf(res.headers.get('set-cookie')); } catch (_) {}
+        try { respHeaders = responseHeadersOf(res.headers); } catch (_) {}
         post({kind: 'net', method: method, url: url, status: res.status,
           ms: Math.round(performance.now() - start),
-          cookieNames: cNames, setCookieNames: scNames});
+          cookieNames: cNames, setCookieNames: scNames,
+          body: reqBody, responseHeaders: respHeaders});
         if (jwt) post({kind: 'jwt', url: url, token: jwt.token, payload: jwt.payload});
         try {
           var ct = res.headers.get('content-type') || '';
@@ -108,14 +152,18 @@
       var x = this;
       var meta = x.__mjr || {};
       meta.start = performance.now();
+      meta.body = shortBody(body);
       var done = function () {
         var cn = [];
         try { cn = cookieNamesOf(x.__mjrFReqHeaders); } catch (_) {}
         var scn = [];
+        var respHeaders = {};
         try { scn = setCookieNamesOf(x.getResponseHeader('Set-Cookie')); } catch (_) {}
+        try { respHeaders = parseResponseHeaders(x.getAllResponseHeaders()); } catch (_) {}
         post({kind: 'net', method: meta.method || '?', url: meta.url || '',
           status: x.status, ms: Math.round(performance.now() - meta.start),
-          cookieNames: cn, setCookieNames: scn});
+          cookieNames: cn, setCookieNames: scn,
+          body: meta.body || '', responseHeaders: respHeaders});
       };
       x.addEventListener('load', done);
       x.addEventListener('error', done);

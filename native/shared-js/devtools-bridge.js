@@ -1,9 +1,16 @@
 /* DevTools bridge (port iOS DevToolsBridge.script, Batch C v0.7.0).
  * Dipasang di setiap halaman (document start): membungkus console +
  * fetch/XHR dan melaporkannya lewat channel MjrDevTools.
- * Pesan: {kind:'console', level, text} / {kind:'network', method, url,
+ * Pesan: {kind:'console', level, text} / {kind:'console', level:'error',
+ * text, source, line, column, stack} untuk window error + unhandled
+ * rejection (port iOS v1.2.85, Item F4) / {kind:'network', method, url,
  * status, duration, reqHeaders, reqBody, resHeaders, resBody, mime} /
  * {kind:'inspect', tag, id, classes, text, html, rect, style}.
+ * console.log/info/warn/error/debug TIDAK membawa source/stack — hanya
+ * error + rejection yang melaporkannya, dan hanya kalau WebView
+ * melaporkannya (error lintas origin tiba tersanitasi: "Script error."
+ * tanpa source/stack; field ekstra diabaikan penerima yang tidak
+ * memakainya, mis. DevToolsStore desktop).
  * Penjaga window.__mjrDevToolsInstalled mencegah bungkus ganda saat
  * skrip diinjeksikan ulang (navigasi / reload). */
 (function () {
@@ -28,10 +35,14 @@
     };
   });
   window.addEventListener('error', function (e) {
-    post({ kind: 'console', level: 'error', text: (e.message || 'Script error') + (e.filename ? ' @ ' + e.filename + ':' + e.lineno : '') });
+    var estack = '';
+    try { estack = (e.error && e.error.stack) ? String(e.error.stack) : ''; } catch (e2) {}
+    post({ kind: 'console', level: 'error', text: (e.message || 'Script error') + (e.filename ? ' @ ' + e.filename + ':' + e.lineno : ''), source: e.filename || '', line: e.lineno || 0, column: e.colno || 0, stack: estack });
   });
   window.addEventListener('unhandledrejection', function (e) {
-    post({ kind: 'console', level: 'error', text: 'Unhandled rejection: ' + fmt(e.reason) });
+    var rstack = '';
+    try { rstack = (e.reason && e.reason.stack) ? String(e.reason.stack) : ''; } catch (e2) {}
+    post({ kind: 'console', level: 'error', text: 'Unhandled rejection: ' + fmt(e.reason), stack: rstack });
   });
   var origFetch = window.fetch;
   window.fetch = function () {
