@@ -6,8 +6,9 @@ namespace Mjr.Windows;
 
 /// <summary>
 /// JS → C# bridge untuk browser WPF. Skrip bersama memanggil
-/// MjrLog / MjrMedia / MjrShare .postMessage(...); CefSharp mengekspos
-/// ketiganya sebagai bound object (CefSharp 156: binding selalu async —
+/// MjrLog / MjrMedia / MjrShare / MjrDevTools / MjrMeterOCR
+/// .postMessage(...); CefSharp mengekspos kelimanya sebagai bound
+/// object (CefSharp 156: binding selalu async —
 /// Register(name, obj) tanpa parameter isAsync; JS tidak pernah await
 /// hasilnya, jadi fire-and-forget aman).
 ///
@@ -20,6 +21,10 @@ namespace Mjr.Windows;
 /// MjrLog dirutekan tiga arah: JSON {mjrForensic: true} → ForensicStore,
 /// JSON {mjrEval: true} → penyelesaian EvalAsync yang menunggu,
 /// sisanya → LogMessage (debug/status bar).
+/// MjrMeterOCR ada di semua halaman (CefSharp tidak bisa lepas-pasang
+/// bound object per halaman), tetapi auto-normal.js hanya menampilkan
+/// tombol "Baca meter" di host inspeksi + kartu arus/tegangan, dan
+/// MainWindow juga memeriksa host sebelum membuka konfirmasi.
 /// </summary>
 public sealed class BrowserBridge
 {
@@ -39,6 +44,12 @@ public sealed class BrowserBridge
     /// <summary>Pesan DevTools dari halaman (MjrDevTools): JSON {kind: ...}.</summary>
     public event Action<string>? DevToolsMessage;
 
+    /// <summary>Pesan baca meter dari halaman (MjrMeterOCR, tahap E1): JSON payload auto-normal.js.</summary>
+    public event Action<string>? MeterMessage;
+
+    /// <summary>Frame utama selesai dimuat: (url, kode status HTTP). Dipakai sheet error HTTP (F2).</summary>
+    public event Action<string, int>? LoadFinished;
+
     public BrowserBridge(ChromiumWebBrowser browser)
     {
         _browser = browser;
@@ -46,14 +57,17 @@ public sealed class BrowserBridge
         var media = new MjrChannel();
         var share = new MjrChannel();
         var devTools = new MjrChannel();
+        var meter = new MjrChannel();
         log.Message += OnLogMessage;
         media.Message += m => MediaFound?.Invoke(m);
         share.Message += m => ShareRequested?.Invoke(m);
         devTools.Message += m => DevToolsMessage?.Invoke(m);
+        meter.Message += m => MeterMessage?.Invoke(m);
         browser.JavascriptObjectRepository.Register("MjrLog", log);
         browser.JavascriptObjectRepository.Register("MjrMedia", media);
         browser.JavascriptObjectRepository.Register("MjrShare", share);
         browser.JavascriptObjectRepository.Register("MjrDevTools", devTools);
+        browser.JavascriptObjectRepository.Register("MjrMeterOCR", meter);
         browser.FrameLoadEnd += OnFrameLoadEnd;
         browser.AddressChanged += (_, _) =>
         {
@@ -139,6 +153,11 @@ public sealed class BrowserBridge
     private void OnFrameLoadEnd(object? sender, FrameLoadEndEventArgs e)
     {
         if (!e.Frame.IsMain) return;
+        try
+        {
+            LoadFinished?.Invoke(e.Frame.Url, e.HttpStatusCode);
+        }
+        catch { }
         try
         {
             _injectionScript ??= BuildCurrentInjectionScript();

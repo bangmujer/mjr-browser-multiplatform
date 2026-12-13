@@ -17,6 +17,8 @@ public partial class MainWindow : Window
     private readonly List<BrowserTab> _tabs = new();
     private readonly ClosedTabStack _closedTabs = new();
     private BrowserTab? _activeTab;
+    /// <summary>Terakhir dipakai per tab (persistensi tab F5, port Android lastUsedAt).</summary>
+    private readonly Dictionary<Guid, long> _tabLastUsedAt = new();
     private readonly DownloadManager _downloads = new();
     private readonly InterceptRuleStore _interceptRules = InterceptRuleStore.Load();
     private readonly Queue<(string Scope, ForensicEvent Ev)> _bpQueue = new();
@@ -47,7 +49,9 @@ public partial class MainWindow : Window
         };
         // v0.7.0 Batch C: proxy dari pengaturan (berlaku saat CEF start;
         // ubah proxy → restart aplikasi). DNS kustom hanya tersimpan.
-        var proxyArg = MjrSettings.Load().Proxy.ProxyServerArg;
+        // Argumen tervalidasi (port MjrProxy): host kosong / port di luar
+        // 1-65535 = proxy mati, bukan argumen sampah ke CEF.
+        var proxyArg = MjrSettings.Load().Proxy.ValidatedProxyServerArg;
         if (proxyArg != null) settings.CefCommandLineArgs["proxy-server"] = proxyArg;
         // v0.7.0 Batch F: ekstensi unpacked dimuat saat start lewat flag
         // --load-extension (CefSharp 156 tidak punya API LoadExtension).
@@ -76,7 +80,11 @@ public partial class MainWindow : Window
         ForensicStore.Instance.PendingBreakpoint += (scope, ev) =>
             Dispatcher.Invoke(() => { _bpQueue.Enqueue((scope, ev)); ShowNextBreakpoint(); });
         // Tab browser pertama (v0.7.0): halaman awal native, bukan Google.
-        NewTab();
+        // F5: pulihkan tab tersimpan bila ada (muat ulang segar, seperti
+        // iOS/Android); bila tidak ada, tab halaman awal seperti sebelumnya.
+        if (!RestorePersistedTabs()) NewTab();
+        // Simpan sesi tab saat jendela ditutup (app keluar).
+        Closed += (_, _) => PersistTabs();
         RefreshDownloads();
         RefreshHistory();
         BuildToolsPage();
@@ -135,6 +143,21 @@ public partial class MainWindow : Window
         bridge.ShareRequested += json =>
             Dispatcher.Invoke(() => StatusText.Text = "Share Terabox: " + json);
         bridge.DevToolsMessage += json => DevToolsStore.Instance.RecordFromJson(tab.Id.ToString(), json);
+        bridge.MeterMessage += json => Dispatcher.Invoke(() => ShowMeterConfirmation(tab, json));
+        bridge.LoadFinished += (url, status) => Dispatcher.Invoke(() =>
+        {
+            if (_activeTab != tab) { tab.PendingLoadError = status >= 400 ? LoadErrorInfo.ForHttpStatus(status, url) : null; return; }
+            if (status >= 400) OnLoadError(tab, LoadErrorInfo.ForHttpStatus(status, url));
+            else tab.PendingLoadError = null;
+        });
+        browser.LoadError += (_, e) => Dispatcher.Invoke(() =>
+        {
+            // Hanya frame utama; ERR_ABORTED (navigasi dibatalkan) bukan error halaman.
+            try { if (e.Frame != null && !e.Frame.IsMain) return; } catch { }
+            var info = LoadErrorInfo.ForNetworkError((int)e.ErrorCode, e.FailedUrl);
+            if (!LoadErrorInfo.ShouldShowNetworkError((int)e.ErrorCode)) return;
+            OnLoadError(tab, info);
+        });
         bridge.LogMessage += msg =>
             Dispatcher.Invoke(() => StatusText.Text = msg);
         browser.AddressChanged += (_, e) => Dispatcher.Invoke(() =>
@@ -142,6 +165,8 @@ public partial class MainWindow : Window
             if (_activeTab != tab) return;
             var addr = e.NewValue as string ?? string.Empty;
             AddressBox.Text = addr;
+            // Navigasi baru membersihkan error muat sebelumnya (seperti iOS clearLoadError).
+            tab.PendingLoadError = null;
             if (addr.Length > 0 && tab.IsStartPage)
             {
                 tab.IsStartPage = false;
@@ -182,20 +207,120 @@ public partial class MainWindow : Window
         });
         if (url != null) browser.Load(url);
         _tabs.Add(tab);
+        _tabLastUsedAt[tab.Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         BrowserHost.Children.Add(browser);
         browser.Visibility = Visibility.Collapsed;
         ActivateTab(tab);
+        PersistTabs();
         return tab;
     }
 
     private void ActivateTab(BrowserTab tab)
     {
         _activeTab = tab;
+        _tabLastUsedAt[tab.Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var t in _tabs) t.Browser.Visibility = t == tab ? Visibility.Visible : Visibility.Collapsed;
         AddressBox.Text = tab.IsStartPage ? string.Empty : (tab.Browser.Address ?? string.Empty);
         StartPagePanel.Visibility = tab.IsStartPage ? Visibility.Visible : Visibility.Collapsed;
         if (tab.IsStartPage) BuildStartPage();
         RefreshTabStrip();
+        PersistTabs();
+        ShowPendingLoadError(tab);
+    }
+
+    /// <summary>Tampilkan sheet error yang tertunda untuk tab ini (sekali, lalu dibersihkan).</summary>
+    private void ShowPendingLoadError(BrowserTab tab)
+    {
+        var pending = tab.PendingLoadError;
+        if (pending == null) return;
+        tab.PendingLoadError = null;
+        var win = new LoadErrorWindow(pending, () => tab.Browser.Reload()) { Owner = this };
+        win.ShowDialog();
+    }
+
+    /// <summary>Catat error muat untuk tab; tampilkan sheet-nya bila tab sedang aktif.</summary>
+    private void OnLoadError(BrowserTab tab, LoadErrorInfo info)
+    {
+        tab.PendingLoadError = info;
+        if (_activeTab != tab) return;
+        ShowPendingLoadError(tab);
+    }
+
+    // --- Persistensi tab (F5, port Android TabStore Batch C / iOS saveTabs) ---
+    /// <summary>
+    /// Simpan tab biasa ke disk (TabStore). Tab incognito dan tab halaman
+    /// awal dibuang oleh TabStore.Serialize — tidak pernah tertulis.
+    /// Gagal tulis tidak mengganggu tab yang sedang berjalan.
+    /// </summary>
+    private void PersistTabs()
+    {
+        try
+        {
+            var records = _tabs.Select(t => new SavedTabRecord(
+                t.Id.ToString(),
+                t.Title,
+                t.IsStartPage ? "" : (t.Browser.Address ?? ""),
+                t.GroupId,
+                _tabLastUsedAt.TryGetValue(t.Id, out var at) ? at : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                t.IsIncognito)).ToList();
+            TabStore.Save(records, _activeTab?.Id.ToString());
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Pulihkan tab tersimpan saat launch. Mengembalikan true bila ada
+    /// tab yang dipulihkan (tab dimuat segar dari URL-nya — state CEF
+    /// tidak disimpan di disk, sama seperti iOS reload segar; riwayat
+    /// back/forward tidak dipulihkan). False = tidak ada file/isi:
+    /// pemanggil memakai jalur tab awal lama.
+    /// </summary>
+    private bool RestorePersistedTabs()
+    {
+        SavedTabSession session;
+        try { session = TabStore.Load(); } catch { return false; }
+        if (session.Tabs.Count == 0) return false;
+        BrowserTab? active = null;
+        foreach (var r in session.Tabs)
+        {
+            var tab = NewTab(r.Url, groupId: r.GroupId);
+            tab.Title = r.Title;
+            _tabLastUsedAt[tab.Id] = r.LastUsedAtUnixMs;
+            if (r.Id == session.ActiveTabId) active = tab;
+        }
+        if (active != null) ActivateTab(active);
+        RefreshTabStrip();
+        PersistTabs();
+        return true;
+    }
+
+    // --- Baca meter tahap E1 (F5, port Android MeterOcrFlow) ---
+    /// <summary>
+    /// Terima pesan bridge MjrMeterOCR dari auto-normal.js (hanya host
+    /// inspeksi yang boleh membuka konfirmasi — pertahanan kedua di
+    /// samping gate JS). Foto hanya di memori; isi/batal dieksekusi
+    /// lewat __mjrMeterFill/__mjrMeterDone setelah pengguna memutuskan.
+    /// </summary>
+    private void ShowMeterConfirmation(BrowserTab tab, string json)
+    {
+        var request = MeterRequestParser.Parse(json);
+        if (request == null) return;
+        var address = tab.Browser.Address ?? "";
+        if (!MeterInspection.IsInspectionUrl(address)) return;
+        var photoBytes = MeterPhoto.DecodeDataUrl(request.ImageDataUrl);
+        var win = new MeterConfirmWindow(
+            request,
+            photoBytes,
+            fill =>
+            {
+                tab.Browser.GetMainFrame()?.ExecuteJavaScriptAsync(MeterFillScript.BuildFillScript(request, fill));
+            },
+            () =>
+            {
+                tab.Browser.GetMainFrame()?.ExecuteJavaScriptAsync(MeterFillScript.BuildDoneScript(request));
+            })
+        { Owner = this };
+        win.ShowDialog();
     }
 
     private void RefreshTabStrip()
@@ -276,13 +401,16 @@ public partial class MainWindow : Window
             // Tab terakhir: reset jadi halaman awal yang segar (ala iOS),
             // bukan menutup jendela.
             ShowStartPage(tab);
+            PersistTabs();
             return;
         }
         var idx = _tabs.IndexOf(tab);
         _tabs.Remove(tab);
+        _tabLastUsedAt.Remove(tab.Id);
         BrowserHost.Children.Remove(tab.Browser);
         tab.Browser.Dispose();
         ActivateTab(_tabs[Math.Max(0, idx - 1)]);
+        PersistTabs();
     }
 
     private void ReopenClosedTab()
@@ -1412,11 +1540,12 @@ public partial class MainWindow : Window
                 }
                 stack.Children.Add(BuildMarkdownPanel(m.Content));
             }
-            if (!isUser && (m.PromptTokens != null || m.CompletionTokens != null))
+            if (!isUser && (m.PromptTokens != null || m.CompletionTokens != null || m.ThinkingTokens != null))
             {
                 stack.Children.Add(new TextBlock
                 {
-                    Text = $"Token: {m.PromptTokens?.ToString() ?? "?"} in / {m.CompletionTokens?.ToString() ?? "?"} out",
+                    Text = $"Token: {m.PromptTokens?.ToString() ?? "?"} in / {m.CompletionTokens?.ToString() ?? "?"} out" +
+                        (m.ThinkingTokens != null ? $" + {m.ThinkingTokens} berpikir" : ""),
                     FontSize = 11,
                     Foreground = System.Windows.Media.Brushes.Gray,
                     Margin = new Thickness(0, 6, 0, 0),
@@ -1571,7 +1700,7 @@ public partial class MainWindow : Window
         {
             using var client = new AiClient(_aiSettings);
             string reply;
-            int? promptTokens = null, completionTokens = null;
+            int? promptTokens = null, completionTokens = null, thinkingTokens = null;
             if (MjrSettings.Load().AiAgentEnabled)
             {
                 // v0.6.0: mode agen — alat dipanggil model, tiap alat minta izin.
@@ -1585,6 +1714,7 @@ public partial class MainWindow : Window
                 reply = result.Text;
                 promptTokens = result.PromptTokens;
                 completionTokens = result.CompletionTokens;
+                thinkingTokens = result.ThinkingTokens;
             }
             session.Messages.Add(new AiMessage
             {
@@ -1592,6 +1722,7 @@ public partial class MainWindow : Window
                 Content = reply.Length == 0 ? "(AI tidak mengembalikan teks.)" : reply,
                 PromptTokens = promptTokens,
                 CompletionTokens = completionTokens,
+                ThinkingTokens = thinkingTokens,
             });
         }
         catch (Exception ex)
@@ -1762,27 +1893,119 @@ public partial class MainWindow : Window
 
     private void AiSettings_Click(object sender, RoutedEventArgs e) => ShowAiSettings();
 
+    /// <summary>
+    /// Pengaturan AI (port Android AiFragment Batch A): pilih provider
+    /// bernama, kunci per provider (SecretStore), model per provider,
+    /// katalog dari AiProviders. Custom = perilaku lama (base URL +
+    /// model + kunci generik, default). Berpindah provider memuat
+    /// draf/kunci/model provider itu; draf yang belum disimpan tidak
+    /// hilang saat bolak-balik provider. Base URL hanya bisa diubah
+    /// untuk Custom — provider bernama memakai endpoint tetapnya.
+    /// </summary>
     private void ShowAiSettings()
     {
+        var stored = MjrSettings.Load();
+        var drafts = new Dictionary<string, (string Base, string Key, string Model)>();
+        (string Base, string Key, string Model) DraftFor(AiProvider p)
+        {
+            if (drafts.TryGetValue(p.DisplayName, out var d)) return d;
+            var baseUrl = p.FixedBaseUrl ?? (string.IsNullOrEmpty(stored.AiBaseUrl) ? AiDefaults.BaseUrl : stored.AiBaseUrl);
+            var key = AiSettings.LoadKeyFor(p) ?? "";
+            var model = p == AiProviders.Custom
+                ? (stored.AiModel ?? "")
+                : (stored.AiModelsByProvider.TryGetValue(p.DisplayName, out var m) ? m : p.DefaultModel);
+            var draft = (baseUrl, key, model);
+            drafts[p.DisplayName] = draft;
+            return draft;
+        }
+
         var win = new Window
         {
             Title = "Pengaturan AI",
             Width = 520,
-            Height = 340,
+            Height = 480,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
-            Content = new StackPanel { Margin = new Thickness(16) },
         };
-        var panel = (StackPanel)win.Content;
-        panel.Children.Add(new TextBlock { Text = "Base URL (OpenAI-compatible):" });
-        var baseBox = new TextBox { Margin = new Thickness(0, 4, 0, 12), Text = _aiSettings.BaseUrl };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        win.Content = new ScrollViewer { Content = panel };
+
+        panel.Children.Add(new TextBlock { Text = "Provider AI:" });
+        var providerBox = new ComboBox { Margin = new Thickness(0, 4, 0, 12) };
+        foreach (var p in AiProviders.All) providerBox.Items.Add(p.DisplayName);
+        panel.Children.Add(providerBox);
+
+        var noteText = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = System.Windows.Media.Brushes.Gray, Margin = new Thickness(0, 0, 0, 12) };
+        panel.Children.Add(noteText);
+
+        panel.Children.Add(new TextBlock { Text = "Base URL:" });
+        var baseBox = new TextBox { Margin = new Thickness(0, 4, 0, 12) };
         panel.Children.Add(baseBox);
         panel.Children.Add(new TextBlock { Text = "Kunci API:" });
-        var keyBox = new TextBox { Margin = new Thickness(0, 4, 0, 12), Text = _aiSettings.ApiKey };
+        var keyBox = new TextBox { Margin = new Thickness(0, 4, 0, 12) };
         panel.Children.Add(keyBox);
-        panel.Children.Add(new TextBlock { Text = "Model (mis. gpt-4o-mini):" });
-        var modelBox = new TextBox { Margin = new Thickness(0, 4, 0, 12), Text = _aiSettings.Model };
+        panel.Children.Add(new TextBlock { Text = "Model:" });
+        var modelBox = new TextBox { Margin = new Thickness(0, 4, 0, 12) };
         panel.Children.Add(modelBox);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Model apa pun bisa diketik manual. \"Muat daftar model\" membaca daftar live dari provider bila tersedia; bila gagal, isi manual / pilih dari katalog provider di bawah.",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = System.Windows.Media.Brushes.Gray,
+            Margin = new Thickness(0, 0, 0, 8),
+        });
+        var catalogBox = new ComboBox { Margin = new Thickness(0, 0, 0, 12) };
+        panel.Children.Add(catalogBox);
+
+        AiProvider SelectedProvider() => AiProviders.All[providerBox.SelectedIndex < 0 ? 0 : providerBox.SelectedIndex];
+        void LoadDraftIntoBoxes(AiProvider p)
+        {
+            var d = DraftFor(p);
+            baseBox.Text = d.Base;
+            keyBox.Text = d.Key;
+            modelBox.Text = d.Model;
+            baseBox.IsEnabled = p == AiProviders.Custom;
+            noteText.Text = p.Note + (p.FixedBaseUrl == null && p != AiProviders.Custom
+                ? " Endpoint: https://api.anthropic.com/v1 (Messages API)."
+                : p.FixedBaseUrl == null ? "" : " Endpoint tetap: " + p.FixedBaseUrl);
+            catalogBox.Items.Clear();
+            foreach (var m in p.Catalog) catalogBox.Items.Add(m.Id + " — " + m.Name);
+            catalogBox.IsEnabled = p.Catalog.Count > 0;
+        }
+        void StashCurrent()
+        {
+            var p = SelectedProvider();
+            drafts[p.DisplayName] = (baseBox.Text.Trim(), keyBox.Text.Trim(), modelBox.Text.Trim());
+        }
+        // Bolak-balik provider: stash edit provider lama dulu (dari
+        // kotak yang sedang tampil), baru muat draf provider baru.
+        var lastProviderName = "";
+        providerBox.SelectionChanged += (_, _) =>
+        {
+            if (lastProviderName.Length > 0 && AiProviders.FromDisplayName(lastProviderName) is var prev)
+            {
+                drafts[prev.DisplayName] = (baseBox.Text.Trim(), keyBox.Text.Trim(), modelBox.Text.Trim());
+            }
+            lastProviderName = SelectedProvider().DisplayName;
+            LoadDraftIntoBoxes(SelectedProvider());
+        };
+        // Stash draf saat fokus meninggalkan kotak (supaya bolak-balik
+        // provider tidak menghilangkan edit yang belum disimpan).
+        baseBox.LostFocus += (_, _) => StashCurrent();
+        keyBox.LostFocus += (_, _) => StashCurrent();
+        modelBox.LostFocus += (_, _) => StashCurrent();
+        catalogBox.SelectionChanged += (_, _) =>
+        {
+            if (catalogBox.SelectedItem is string item)
+            {
+                var id = item.Split(" — ")[0];
+                modelBox.Text = id;
+            }
+        };
+
+        providerBox.SelectedIndex = Math.Max(0, AiProviders.All.ToList().FindIndex(p => p.DisplayName == (stored.AiProvider ?? "Custom")));
+        LoadDraftIntoBoxes(SelectedProvider());
+
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         var loadBtn = new Button { Content = "Muat daftar model", Padding = new Thickness(12, 4, 12, 4) };
         var saveBtn = new Button { Content = "Simpan", Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(8, 0, 0, 0) };
@@ -1793,7 +2016,13 @@ public partial class MainWindow : Window
         panel.Children.Add(msg);
         loadBtn.Click += async (_, _) =>
         {
-            var tmp = new AiSettings { BaseUrl = baseBox.Text.Trim(), ApiKey = keyBox.Text.Trim(), Model = modelBox.Text.Trim() };
+            StashCurrent();
+            var p = SelectedProvider();
+            var tmp = AiSettings.Load();
+            tmp.ProviderName = p.DisplayName;
+            tmp.BaseUrl = baseBox.Text.Trim();
+            tmp.ApiKey = keyBox.Text.Trim();
+            tmp.Model = modelBox.Text.Trim();
             using var client = new AiClient(tmp);
             var models = await client.ListModelsAsync();
             if (models.Count == 0)
@@ -1821,19 +2050,32 @@ public partial class MainWindow : Window
         };
         saveBtn.Click += (_, _) =>
         {
-            _aiSettings = new AiSettings
+            StashCurrent();
+            var selected = SelectedProvider();
+            var s = MjrSettings.Load();
+            foreach (var (name, draft) in drafts)
             {
-                BaseUrl = baseBox.Text.Trim(),
-                ApiKey = keyBox.Text.Trim(),
-                Model = modelBox.Text.Trim(),
-            };
-            _aiSettings.Save();
+                var p = AiProviders.FromDisplayName(name);
+                if (p == AiProviders.Custom)
+                {
+                    s.AiBaseUrl = draft.Base;
+                    s.AiModel = draft.Model;
+                }
+                else
+                {
+                    s.AiModelsByProvider[p.DisplayName] = draft.Model;
+                }
+                AiSettings.SaveKeyFor(p, draft.Key);
+            }
+            s.AiProvider = selected.DisplayName;
+            s.Save();
+            _aiSettings = AiSettings.Load();
             win.Close();
             StatusText.Text = "Pengaturan AI disimpan.";
         };
         panel.Children.Add(new TextBlock
         {
-            Text = "Kunci disimpan aman di perangkat. Provider tidak dibundel — pakai kunci API sendiri.",
+            Text = "Kunci disimpan aman di perangkat (satu kunci per provider). Provider tidak dibundel — pakai kunci API sendiri.",
             FontSize = 12,
             Foreground = System.Windows.Media.Brushes.Gray,
             TextWrapping = TextWrapping.Wrap,

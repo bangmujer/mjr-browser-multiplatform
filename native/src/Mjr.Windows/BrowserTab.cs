@@ -1,4 +1,5 @@
 using CefSharp.Wpf;
+using Mjr.Core;
 
 namespace Mjr.Windows;
 
@@ -16,6 +17,8 @@ public sealed class BrowserTab
     public required ChromiumWebBrowser Browser { get; init; }
     public required BrowserBridge Bridge { get; init; }
     public string Title { get; set; } = "Tab baru";
+    /// <summary>Error muat terakhir yang belum ditampilkan/dibersihkan (sheet error F2, per tab seperti iOS).</summary>
+    public LoadErrorInfo? PendingLoadError { get; set; }
     /// <summary>Tab halaman awal (v0.7.0, port iOS showsStartPage): belum ada URL — panel halaman awal tampil, bukan Google.</summary>
     public bool IsStartPage { get; set; }
     /// <summary>Tab incognito (v0.6.0, port iOS): konteks request terpisah tanpa cache persisten, tidak dicatat riwayat/ClosedTabStack.</summary>
