@@ -32,6 +32,8 @@
 ### Fixed
 - **CI Android packageDebug intermiten diperbaiki (run #379–#384)**: sesudah v0.8.6 + tiga fix crash terbit (run #383), run #384 merah lagi di `:app:packageDebug` (`PackageAndroidArtifact$IncrementalSplitterRunnable`, tanpa nested cause) — pola intermiten sejak native lib ML Kit OCR masuk (#379–#382 merah, #383 lolos, #384 kambuh), padahal unit test lolos dan `assembleDebug` lokal di head yang sama sukses. Perbaikan: `packaging.jniLibs.useLegacyPackaging = true` di `build.gradle.kts` (menghindari jalur packaging inkremental untuk .so; APK lokal 73 MB → 39,5 MB karena .so dikompresi) + `--stacktrace` pada langkah assembleDebug di workflow supaya penyebab bersarang terlihat bila gagal lagi. Perilaku app tidak berubah; .so kini dikompresi di APK dan diekstrak saat install (legacy).
 
+- **Aset tanpa versi di rilis ikut diperbarui**: job publish sebelumnya hanya meng-upload aset berversi (`MJRBrowser-v0.8.6.*`), jadi aset tanpa versi (`MJRBrowser.apk`, `MJRBrowser-Windows-Setup.exe`, `MJRBrowser-linux.deb`) di rilis `v0.8.6`/`latest` membeku di build era run #383. Kini publish menyalin ketiganya ke nama tanpa versi dan meng-upload keenam aset ke kedua rilis, supaya link rolling selalu menunjuk build terbaru.
+
 ### Notes / Berutang
 
 - **DebridClient + TorrentClient: dukungan di tingkat klien selesai, belum ter-wire ke pengaturan.** Keduanya mendapat konstruktor sekunder proxy (`unrestrict` lewat proxy; torrent: announce tracker lewat proxy + soket peer lewat `Socket(proxy)`), tetapi tidak ada pemanggil produksi keduanya di app saat ini, jadi tidak ada call site yang bisa di-wire tanpa menambah fitur/pemanggil baru — itu di luar F1. Sampai ada pemanggil yang meneruskan `ProxySettings`, keduanya tetap koneksi langsung seperti sebelumnya.
