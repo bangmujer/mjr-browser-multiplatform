@@ -13,6 +13,8 @@
     <AssemblyName>MJRBrowser</AssemblyName>
     <RootNamespace>Mjr.Windows</RootNamespace>
     <Version>0.4.0</Version>
+    <!-- Ikon aplikasi Windows: file .ico yang sama logonya dengan ikon Linux -->
+    <ApplicationIcon>mjr-browser.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -26,6 +28,10 @@
   <ItemGroup>
     <!-- Shared browser JS (satu sumber di native/shared-js) — dicopy ke output -->
     <Content Include="..\..\shared-js\*.js" Link="shared-js\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- Ikon aplikasi (exe + taskbar + shortcut): dicopy ke output -->
+    <Content Include="mjr-browser.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
