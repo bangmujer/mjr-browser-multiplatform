@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Mjr.NativeHost</RootNamespace>
+    <AssemblyName>Mjr.NativeHost</AssemblyName>
+    <!--
+      Host native messaging untuk ekstensi browser MJR (nama host baru:
+      com.mjrbrowser.host). Console biasa: browser meluncurkannya
+      tersembunyi, jadi tidak ada kode GUI/jendela di sini.
+      TIDAK self-contained (sesuai penugasan); publish + pendaftaran
+      manifest/registry + entri Mjr.sln DILARANG dikerjakan di salinan
+      ini — lihat README.md di folder ini dan laporan Bagian 1.
+      Tidak ada PackageReference: hanya pustaka bawaan .NET, supaya
+      host tetap kecil dan bisa dipublish berdampingan dengan exe MJR.
+    -->
+  </PropertyGroup>
+
+</Project>
