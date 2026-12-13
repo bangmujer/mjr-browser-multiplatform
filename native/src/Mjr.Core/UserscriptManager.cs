@@ -4,7 +4,7 @@ namespace Mjr.Core;
 
 /// <summary>
 /// Manajer userscript (port lib/src/browser/userscript_manager.dart).
-/// Script bawaan = 13 file shared-js (saklar per file, default aktif,
+/// Script bawaan = 12 file shared-js (saklar per file, default aktif,
 /// tersimpan di MjrSettings.BuiltinScripts). Script kustom = file .js
 /// yang diimpor pengguna, tersimpan sebagai JSON
 /// (mjr_userscripts.json di folder data aplikasi) dan diinjeksikan
@@ -28,7 +28,7 @@ public sealed class UserscriptManager
         "lift.js", "gallery-unlock.js", "media-detector.js", "adblock.js",
         "timer-bypass.js", "terabox-cleanup.js", "terabox-share-button.js",
         "terabox-stream.js", "generic-stream.js", "forensic-recorder.js",
-        "collect-offline-page.js",
+        "collect-offline-page.js", "auto-normal.js",
     };
 
     private static string StorePath =>
