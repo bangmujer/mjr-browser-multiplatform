@@ -19,12 +19,37 @@ public sealed class ProxySettings
     /// <summary>DNS kustom, dipisah koma (mis. "1.1.1.1, 8.8.8.8") — hanya tersimpan.</summary>
     public string CustomDns { get; set; } = "";
 
-    /// <summary>Nilai argumen --proxy-server CEF, atau null bila proxy mati.</summary>
+    /// <summary>Nilai argumen --proxy-server CEF, atau null bila proxy mati. (Perilaku lama dipertahankan apa adanya; validasi ada di <see cref="ValidatedProxyServerArg"/>.)</summary>
     public string? ProxyServerArg => !Enabled || string.IsNullOrWhiteSpace(Host) || Port <= 0
         ? null
         : Type == ProxyType.Socks5
             ? $"socks5://{Host}:{Port}"
             : $"{Host}:{Port}";
+
+    /// <summary>
+    /// Nilai argumen --proxy-server CEF yang sudah divalidasi (port
+    /// MjrProxy Android): host kosong / port di luar 1-65535 = null
+    /// (proxy mati), bukan argumen sampah ke CEF. Host IPv6 dibungkus
+    /// kurung. Dipakai saat CEF start; ProxyServerArg di atas tidak
+    /// diubah supaya pemanggil lama tidak berubah perilakunya.
+    /// </summary>
+    public string? ValidatedProxyServerArg
+    {
+        get
+        {
+            var endpoint = MjrProxy.Resolve(this);
+            if (endpoint == null) return null;
+            var host = endpoint.Host.Contains(':') && !endpoint.Host.StartsWith('[')
+                ? "[" + endpoint.Host + "]"
+                : endpoint.Host;
+            return Type == ProxyType.Socks5
+                ? $"socks5://{host}:{endpoint.Port}"
+                : $"{host}:{endpoint.Port}";
+        }
+    }
+
+    /// <summary>True bila pengaturan proxy valid dan aktif (port Android MjrProxy.resolve).</summary>
+    public bool IsProxyValid => MjrProxy.Resolve(this) != null;
 
     public ProxySettings Clone() => new()
     {

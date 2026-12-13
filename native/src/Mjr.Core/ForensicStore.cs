@@ -261,6 +261,27 @@ public sealed class ForensicStore
         return "curl -X " + m + " '" + e.Url.Replace("'", "'\\''") + "'";
     }
 
+    private static JsonArray ResponseHeadersArray(ForensicEvent e)
+    {
+        var arr = new JsonArray();
+        try
+        {
+            if (e.Detail["responseHeaders"] is JsonObject rh)
+            {
+                foreach (var kv in rh)
+                {
+                    arr.Add(new JsonObject
+                    {
+                        ["name"] = kv.Key,
+                        ["value"] = kv.Value?.GetValue<string>() ?? "",
+                    });
+                }
+            }
+        }
+        catch { }
+        return arr;
+    }
+
     /// Ekspor HAR 1.2 (hanya kejadian jaringan).
     public JsonObject ToHar()
     {
@@ -282,7 +303,10 @@ public sealed class ForensicStore
                 {
                     ["status"] = e.Status < 0 ? 0 : e.Status,
                     ["statusText"] = "",
-                    ["headers"] = new JsonArray(),
+                    // Ronde 2 (F6d): header respons yang direkam perekam
+                    // (responseHeaders) masuk HAR; request header tidak
+                    // direkam utuh, jadi tetap kosong.
+                    ["headers"] = ResponseHeadersArray(e),
                     ["content"] = new JsonObject { ["size"] = -1, ["mimeType"] = "" },
                 },
             });

@@ -19,6 +19,10 @@ public sealed class MjrSettings
     /// Base URL + model AI (kunci API-nya di SecretStore, bukan di sini).
     public string? AiBaseUrl { get; set; }
     public string? AiModel { get; set; }
+    /// <summary>Provider AI aktif (nama tampil; default "Custom" = perilaku lama). Port Android Batch A.</summary>
+    public string AiProvider { get; set; } = "Custom";
+    /// <summary>Model per provider (nama tampil -&gt; model). Custom memakai <see cref="AiModel"/>.</summary>
+    public Dictionary<string, string> AiModelsByProvider { get; set; } = new();
     /// Saklar script bawaan (id file JS -> aktif). Kosong = semua aktif.
     public Dictionary<string, bool> BuiltinScripts { get; set; } = new();
 
@@ -41,6 +45,13 @@ public sealed class MjrSettings
 
     /// <summary>Gestur sentuh (v0.8.2, port iOS gestureEdgeSwipe): geser tepi back/forward + tarik refresh di Android. Default nyala; di desktop tidak berpengaruh (Chromium mengatur navigasi sentuh sendiri).</summary>
     public bool GesturesEnabled { get; set; } = true;
+
+    /// <summary>HTTPS-Only (ronde 2 F6a, default mati = perilaku lama): naikkan navigasi http -&gt; https di titik masuk navigasi; localhost/LAN/IP privat + daftar pengecualian tidak dinaikkan.</summary>
+    public bool HttpsOnlyEnabled { get; set; }
+    /// <summary>Pengecualian HTTPS-Only: host (cocok persis/subdomain).</summary>
+    public List<string> HttpsOnlyExceptions { get; set; } = new();
+    /// <summary>Perlindungan pelacakan Ketat (ronde 2 F6b, default mati = Standar/perilaku lama): mengendalikan injeksi tracking-protection.js; pemblokiran subresource tingkat CEF masih berutang.</summary>
+    public bool TrackingProtectionStrict { get; set; }
 
     /// <summary>Mesin pencari halaman awal (v0.7.0, port iOS SearchEngine; default Google).</summary>
     public string SearchEngine { get; set; } = "Google";

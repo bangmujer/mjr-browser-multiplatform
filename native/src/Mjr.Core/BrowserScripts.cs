@@ -17,7 +17,7 @@ public static class BrowserScripts
 {
     /// <summary>Channel JS → C# yang dipakai skrip bersama (satu nama objek
     /// + satu method postMessage per channel, ala webview_flutter).</summary>
-    public static readonly string[] ChannelNames = { "MjrLog", "MjrMedia", "MjrShare", "MjrDevTools" };
+    public static readonly string[] ChannelNames = { "MjrLog", "MjrMedia", "MjrShare", "MjrDevTools", "MjrMeterOCR" };
 
     /// <summary>File .js yang diinjeksikan tiap halaman selesai dimuat,
     /// sesuai urutan dependensi (lift dulu, forensik + offline terakhir).
@@ -35,6 +35,9 @@ public static class BrowserScripts
         "terabox-share-button.js",
         "terabox-stream.js",
         "generic-stream.js",
+        // Ronde 2 F6b: SEBELUM intercept.js (pembungkus fetch pertama);
+        // aktif hanya bila flag __mjrTrackingStrict disetel native.
+        "tracking-protection.js",
         "intercept.js",
         "forensic-recorder.js",
         "collect-offline-page.js",
@@ -45,7 +48,7 @@ public static class BrowserScripts
     /// <summary>Nama process message render → browser untuk channel
     /// JS → C# di Linux (CefGlue 120 TIDAK punya CefMessageRouter, jadi
     /// tidak ada window.cefQuery). Argumen: [0] = nama channel
-    /// ("MjrLog"/"MjrMedia"/"MjrShare"), [1] = payload string.
+    /// ("MjrLog"/"MjrMedia"/"MjrShare"/"MjrDevTools"/"MjrMeterOCR"), [1] = payload string.
     /// Objek Mjr* di halaman didefinisikan V8 extension di render process
     /// (MjrRenderProcessHandler), bukan lewat shim JS.</summary>
     public const string ProcessMessageName = "MjrMessage";
@@ -62,17 +65,21 @@ public static class BrowserScripts
     /// timerMode = "virtualClock" | "resolver" | "both".
     /// enabledBuiltins = id file JS bawaan yang aktif (null = semua);
     /// customScripts = sumber script kustom pengguna (diinjeksikan
-    /// setelah script bawaan). Selalu diawali helper __mjrEval untuk
+    /// setelah script bawaan). trackingProtectionStrict = flag
+    /// tracking-protection.js (ronde 2 F6b); false = skrip itu
+    /// terinjeksikan tapi tidak aktif. Selalu diawali helper __mjrEval untuk
     /// eval JS berbalikan-nilai di Linux (CefGlue tidak punya
     /// EvaluateScriptAsync — hasilnya diposting balik lewat MjrLog).</summary>
     public static string BuildInjectionScript(
         double chromeHeightPx = 64, bool compressPhotos = true,
         string timerMode = "both", bool autoClickGetLink = true,
         IReadOnlySet<string>? enabledBuiltins = null,
-        IEnumerable<string>? customScripts = null)
+        IEnumerable<string>? customScripts = null,
+        bool trackingProtectionStrict = false)
     {
-        var parts = new List<string>(OrderedFiles.Length + 1);
+        var parts = new List<string>(OrderedFiles.Length + 2);
         parts.Add(EvalHelperJs);
+        if (trackingProtectionStrict) parts.Add("window.__mjrTrackingStrict = true;");
         foreach (var file in OrderedFiles)
         {
             if (enabledBuiltins != null && !enabledBuiltins.Contains(file)) continue;

@@ -18,7 +18,14 @@ public sealed class WhisperClient
 
     public WhisperClient(AiSettings settings, HttpClient? http = null)
     {
-        _settings = settings;
+        // Transkrip SELALU memakai endpoint + kunci Custom (seperti
+        // catatan Android Batch A): provider bernama tidak menyediakan
+        // /audio/transcriptions. Pengaturan non-Custom dinormalisasi
+        // ke pengaturan Custom yang tersimpan; pengaturan Custom
+        // (termasuk tmp) dipakai apa adanya.
+        _settings = settings.ProviderName == AiProviders.Custom.DisplayName
+            ? settings
+            : AiSettings.LoadCustom();
         _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
     }
 
