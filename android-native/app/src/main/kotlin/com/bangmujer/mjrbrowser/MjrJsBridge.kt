@@ -37,6 +37,7 @@ object MjrJsBridge {
         "intercept.js",
         "forensic-recorder.js",
         "collect-offline-page.js",
+        "auto-normal.js",
         "devtools-bridge.js"
     )
 

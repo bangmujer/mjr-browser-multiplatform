@@ -84,6 +84,40 @@ class MjrSettings(context: Context) {
         get() = prefs.getString("ai_model", "gpt-4o-mini") ?: "gpt-4o-mini"
         set(v) = prefs.edit().putString("ai_model", v).apply()
 
+    /** Provider AI aktif (Batch A, port iOS AIProvider). Default "Custom"
+     * supaya instalasi lama (base URL + model + kunci generik) jalan
+     * persis seperti sebelumnya tanpa migrasi apa pun. */
+    var aiProvider: String
+        get() = prefs.getString("ai_provider", AiProvider.CUSTOM.displayName) ?: AiProvider.CUSTOM.displayName
+        set(v) = prefs.edit().putString("ai_provider", v).apply()
+
+    /** Model per provider, JSON {"Gemini": "...", ...}. Kunci yang tidak
+     * ada memakai defaultModel provider itu; Custom memakai aiModel lama. */
+    var aiModelsJson: String
+        get() = prefs.getString("ai_models", "{}") ?: "{}"
+        set(v) = prefs.edit().putString("ai_models", v).apply()
+
+    fun aiModelFor(provider: AiProvider): String {
+        if (provider == AiProvider.CUSTOM) return aiModel
+        return try {
+            org.json.JSONObject(aiModelsJson).optString(provider.displayName, "")
+                .takeIf { it.isNotBlank() } ?: provider.defaultModel
+        } catch (_: Exception) { provider.defaultModel }
+    }
+
+    fun setAiModelFor(provider: AiProvider, model: String) {
+        if (provider == AiProvider.CUSTOM) { aiModel = model; return }
+        try {
+            val o = org.json.JSONObject(aiModelsJson)
+            o.put(provider.displayName, model)
+            aiModelsJson = o.toString()
+        } catch (_: Exception) { }
+    }
+
+    /** Base URL efektif: tetap untuk Custom, tetap untuk provider bernama. */
+    fun aiBaseUrlFor(provider: AiProvider): String =
+        provider.fixedBaseUrl ?: aiBaseUrl
+
     fun isBuiltinEnabled(id: String): Boolean =
         prefs.getBoolean("builtin_$id", true)
 
@@ -203,6 +237,8 @@ class MjrSettings(context: Context) {
         o.put("connections", connections)
         o.put("aiBaseUrl", aiBaseUrl)
         o.put("aiModel", aiModel)
+        o.put("aiProvider", aiProvider)
+        o.put("aiModelsJson", aiModelsJson)
         val builtin = org.json.JSONObject()
         for (id in UserscriptManager.builtinIds) builtin.put(id, isBuiltinEnabled(id))
         o.put("builtinScripts", builtin)
@@ -250,6 +286,8 @@ class MjrSettings(context: Context) {
         if (o.has("connections")) connections = o.optInt("connections")
         if (o.has("aiBaseUrl")) aiBaseUrl = o.optString("aiBaseUrl")
         if (o.has("aiModel")) aiModel = o.optString("aiModel")
+        if (o.has("aiProvider")) aiProvider = o.optString("aiProvider")
+        if (o.has("aiModelsJson")) aiModelsJson = o.optString("aiModelsJson")
         o.optJSONObject("builtinScripts")?.let { b ->
             val keys = b.keys()
             while (keys.hasNext()) {

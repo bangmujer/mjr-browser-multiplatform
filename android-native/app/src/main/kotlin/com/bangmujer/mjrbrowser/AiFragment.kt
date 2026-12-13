@@ -216,9 +216,10 @@ class AiFragment : Fragment() {
                 body.movementMethod = android.text.method.LinkMovementMethod.getInstance()
             }
             layout.addView(body)
-            if (m.role != "user" && (m.promptTokens != null || m.completionTokens != null)) {
+            if (m.role != "user" && (m.promptTokens != null || m.completionTokens != null || m.thinkingTokens != null)) {
                 val tok = TextView(requireContext())
-                tok.text = "Token: ${m.promptTokens?.toString() ?: "?"} in / ${m.completionTokens?.toString() ?: "?"} out"
+                tok.text = "Token: ${m.promptTokens?.toString() ?: "?"} in / ${m.completionTokens?.toString() ?: "?"} out" +
+                    (if (m.thinkingTokens != null) " / ${m.thinkingTokens} berpikir" else "")
                 tok.setTextColor(0xFF888888.toInt())
                 tok.textSize = 12f
                 layout.addView(tok)
@@ -239,7 +240,7 @@ class AiFragment : Fragment() {
         val client = AiClient(requireContext())
         if (!client.configured) {
             showSettings()
-            Toast.makeText(requireContext(), "Isi base URL + kunci API dulu (tab AI → Pengaturan).", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), "Isi kunci API ${AiProvider.fromDisplayName(settings.aiProvider).displayName} dulu (tab AI → Pengaturan).", Toast.LENGTH_SHORT).show()
             return
         }
         val session = current ?: newSession(add = true)
@@ -272,6 +273,7 @@ class AiFragment : Fragment() {
                 val replyText: String
                 var promptTokens: Int? = null
                 var completionTokens: Int? = null
+                var thinkingTokens: Int? = null
                 if (settings.aiAgentEnabled) {
                     // v0.6.0: mode agen — alat dipanggil model, tiap alat minta izin.
                     val agent = AiAgent(client, buildAiTools(), ::confirmToolCall)
@@ -283,12 +285,14 @@ class AiFragment : Fragment() {
                     replyText = result.text
                     promptTokens = result.promptTokens
                     completionTokens = result.completionTokens
+                    thinkingTokens = result.thinkingTokens
                 }
                 session.messages.add(AiMessage(
                     role = "assistant",
                     content = if (replyText.isEmpty()) "(AI tidak mengembalikan teks.)" else replyText,
                     promptTokens = promptTokens,
-                    completionTokens = completionTokens
+                    completionTokens = completionTokens,
+                    thinkingTokens = thinkingTokens
                 ))
             } catch (e: Exception) {
                 session.messages.add(AiMessage(role = "assistant", content = "Gagal: " + e.message))
@@ -539,18 +543,55 @@ class AiFragment : Fragment() {
 
     private fun showSettings() {
         val ctx = requireContext()
+        val providers = AiProvider.values().toList()
         val layout = LinearLayout(ctx)
         layout.orientation = LinearLayout.VERTICAL
         layout.setPadding(48, 32, 48, 16)
+        val providerLabel = TextView(ctx).apply { text = "Provider:" }
+        val providerSpinner = android.widget.Spinner(ctx).apply {
+            adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_item, providers.map { it.displayName })
+                .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+            setSelection(providers.indexOf(AiProvider.fromDisplayName(settings.aiProvider)).coerceAtLeast(0))
+        }
+        val note = TextView(ctx).apply { textSize = 12f; setTextColor(0xFF888888.toInt()) }
         val baseLabel = TextView(ctx).apply { text = "Base URL (OpenAI-compatible):" }
-        val baseInput = EditText(ctx).apply { setText(settings.aiBaseUrl) }
+        val baseInput = EditText(ctx)
         val keyLabel = TextView(ctx).apply { text = "Kunci API:" }
         val keyInput = EditText(ctx).apply {
-            setText(SecretStore.get("mjr_ai_key") ?: "")
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        val modelLabel = TextView(ctx).apply { text = "Model (mis. gpt-4o-mini):" }
-        val modelInput = EditText(ctx).apply { setText(settings.aiModel) }
+        val modelLabel = TextView(ctx).apply { text = "Model:" }
+        val modelInput = EditText(ctx)
+        fun selectedProvider(): AiProvider = providers[providerSpinner.selectedItemPosition]
+        fun loadFields(provider: AiProvider) {
+            baseInput.setText(
+                when (provider) {
+                    AiProvider.GEMINI -> "https://generativelanguage.googleapis.com/v1beta (generateContent)"
+                    AiProvider.CLAUDE -> "https://api.anthropic.com/v1/messages"
+                    else -> settings.aiBaseUrlFor(provider)
+                }
+            )
+            baseInput.isEnabled = provider == AiProvider.CUSTOM
+            keyInput.setText(SecretStore.get(provider.secretKey) ?: "")
+            modelInput.setText(settings.aiModelFor(provider))
+            note.text = when (provider) {
+                AiProvider.META_API -> "Endpoint tetap api.meta.ai/v1, kunci sendiri. Ember 1.1 gratis di Model API sampai 15 Des 2026 23:59 PT, sesudahnya berbayar per token."
+                AiProvider.GEMINI -> "API publik Google (generateContent). Kunci sendiri dari Google AI Studio."
+                AiProvider.CLAUDE -> "API publik Anthropic (Messages API, max 2048 token). Kunci sendiri."
+                AiProvider.BALITECH -> "Gateway tetap balitechsolution.com/v3 (OpenAI-compatible). Kunci sendiri."
+                AiProvider.CHATGPT -> "API publik OpenAI (chat/completions). Kunci sendiri."
+                AiProvider.CUSTOM -> "Endpoint OpenAI-compatible buatan Anda (proxy/gateway sendiri)."
+            }
+        }
+        loadFields(selectedProvider())
+        providerSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                loadFields(providers[position])
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        layout.addView(providerLabel); layout.addView(providerSpinner)
+        layout.addView(note)
         layout.addView(baseLabel); layout.addView(baseInput)
         layout.addView(keyLabel); layout.addView(keyInput)
         layout.addView(modelLabel); layout.addView(modelInput)
@@ -558,28 +599,34 @@ class AiFragment : Fragment() {
             .setTitle("Pengaturan AI")
             .setView(layout)
             .setPositiveButton("Simpan") { _, _ ->
-                settings.aiBaseUrl = baseInput.text.toString().trim()
-                settings.aiModel = modelInput.text.toString().trim()
+                val provider = selectedProvider()
+                settings.aiProvider = provider.displayName
+                if (provider == AiProvider.CUSTOM) settings.aiBaseUrl = baseInput.text.toString().trim()
+                settings.setAiModelFor(provider, modelInput.text.toString().trim())
                 val key = keyInput.text.toString().trim()
-                if (key.isNotEmpty()) SecretStore.set("mjr_ai_key", key) else SecretStore.delete("mjr_ai_key")
-                Toast.makeText(ctx, "Pengaturan AI disimpan.", Toast.LENGTH_SHORT).show()
+                if (key.isNotEmpty()) SecretStore.set(provider.secretKey, key) else SecretStore.delete(provider.secretKey)
+                Toast.makeText(ctx, "Pengaturan AI disimpan (${provider.displayName}).", Toast.LENGTH_SHORT).show()
             }
             .setNeutralButton("Muat daftar model") { _, _ ->
-                settings.aiBaseUrl = baseInput.text.toString().trim()
+                val provider = selectedProvider()
+                settings.aiProvider = provider.displayName
+                if (provider == AiProvider.CUSTOM) settings.aiBaseUrl = baseInput.text.toString().trim()
                 val key = keyInput.text.toString().trim()
-                if (key.isNotEmpty()) SecretStore.set("mjr_ai_key", key)
+                if (key.isNotEmpty()) SecretStore.set(provider.secretKey, key)
                 executor.execute {
                     val models = AiClient(ctx).listModels()
+                    val catalog = provider.catalog.map { it.id }
+                    val choices = if (models.isNotEmpty()) models else catalog
                     activity?.runOnUiThread {
-                        if (models.isEmpty()) {
+                        if (choices.isEmpty()) {
                             Toast.makeText(ctx, "Tidak bisa memuat daftar model — isi model manual.", Toast.LENGTH_SHORT).show()
                         } else {
                             AlertDialog.Builder(ctx)
-                                .setTitle("Pilih model")
-                                .setItems(models.toTypedArray()) { _, which ->
-                                    modelInput.setText(models[which])
-                                    settings.aiModel = models[which]
-                                    Toast.makeText(ctx, "Model: " + models[which], Toast.LENGTH_SHORT).show()
+                                .setTitle("Pilih model (${provider.displayName})")
+                                .setItems(choices.toTypedArray()) { _, which ->
+                                    modelInput.setText(choices[which])
+                                    settings.setAiModelFor(provider, choices[which])
+                                    Toast.makeText(ctx, "Model: " + choices[which], Toast.LENGTH_SHORT).show()
                                 }
                                 .show()
                         }

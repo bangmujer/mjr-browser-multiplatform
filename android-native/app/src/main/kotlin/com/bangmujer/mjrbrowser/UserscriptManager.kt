@@ -44,7 +44,8 @@ class UserscriptManager(private val context: Context) {
             "terabox-stream",
             "generic-stream",
             "forensic-recorder",
-            "collect-offline-page"
+            "collect-offline-page",
+            "auto-normal"
         )
     }
 
