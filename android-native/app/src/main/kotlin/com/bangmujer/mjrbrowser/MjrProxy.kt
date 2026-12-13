@@ -1,7 +1,9 @@
 package com.bangmujer.mjrbrowser
 
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.URL
 
 /**
  * Resolusi konfigurasi proxy dari pengaturan pengguna (Batch B, v0.8.4-batch-B).
@@ -16,6 +18,20 @@ import java.net.Proxy
  * HARUS diteruskan sebagai error, tidak pernah fallback diam-diam ke
  * koneksi langsung. Tidak ada bypass list: tidak ada host yang dikecualikan.
  */
+/**
+ * Nilai mentah pengaturan proxy (F1, ronde 2): pembawa murni tanpa
+ * Context supaya klien objek/kelas yang tidak punya jalur Context
+ * tetap bisa menerima pengaturan lewat overload/konstruktor baru
+ * tanpa mengubah signature lama. null (bukan ProxySettings) di
+ * overload klien = perilaku lama = koneksi langsung.
+ */
+data class ProxySettings(
+    val enabled: Boolean,
+    val host: String,
+    val port: Int,
+    val type: String
+)
+
 object MjrProxy {
 
     /** "SOCKS5"/"SOCKS" (apa pun kapitalisasinya) = SOCKS; sisanya = HTTP. */
@@ -39,6 +55,25 @@ object MjrProxy {
             InetSocketAddress(h, port)
         )
     }
+
+    /** Resolusi dari pembawa [ProxySettings]; null = langsung (proxy mati/tidak valid). */
+    fun resolve(settings: ProxySettings?): Proxy? {
+        if (settings == null) return null
+        return resolve(settings.enabled, settings.host, settings.port, settings.type)
+    }
+
+    /**
+     * Buka HttpURLConnection lewat [proxy] bila non-null, langsung bila
+     * null. Satu-satunya jalur buka-koneksi klien F1: tidak ada fallback
+     * diam-diam — kegagalan proxy diteruskan sebagai error oleh pemanggil.
+     */
+    fun openConnection(url: URL, proxy: Proxy?): HttpURLConnection {
+        return (if (proxy != null) url.openConnection(proxy) else url.openConnection()) as HttpURLConnection
+    }
+
+    /** Varian string dari [openConnection]. */
+    fun openConnection(url: String, proxy: Proxy?): HttpURLConnection =
+        openConnection(URL(url), proxy)
 
     /** ApiProxy untuk ApiTesterSender (bentuk yang sudah dipakai sejak Batch C). */
     fun resolveApiProxy(enabled: Boolean, host: String, port: Int, type: String): ApiProxy? {

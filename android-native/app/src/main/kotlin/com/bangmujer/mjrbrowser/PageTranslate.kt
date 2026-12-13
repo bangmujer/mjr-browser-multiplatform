@@ -2,6 +2,7 @@ package com.bangmujer.mjrbrowser
 
 import org.json.JSONArray
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URL
 import java.net.URLEncoder
 
@@ -107,6 +108,65 @@ object PageTranslate {
             return parseResponse(body, texts.size)
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /** Proxy yang dipakai jalur jaringan (F1); null = langsung (lama). */
+    internal fun proxyFor(settings: ProxySettings?): Proxy? = MjrProxy.resolve(settings)
+
+    /**
+     * Varian proxy dari [translateTexts] (F1, nama baru supaya referensi
+     * `::translateTexts` lama di [translateCollected] tidak ambigu):
+     * [proxySettings] null atau proxy mati/tidak valid = langsung;
+     * proxy nyala = endpoint terjemah lewat proxy, tanpa fallback
+     * diam-diam: kegagalan koneksi proxy melempar IOException yang
+     * ditangkap pemanggil (BrowserFragment) dan ditampilkan sebagai
+     * pesan "Gagal: ..." di dialog — tidak pernah fallback langsung.
+     */
+    fun translateTextsViaProxy(
+        texts: List<String>,
+        target: String,
+        baseUrl: String = "https://translate.googleapis.com/translate_a/single",
+        proxySettings: ProxySettings? = null,
+    ): List<String> {
+        val qs = StringBuilder("?client=gtx&sl=auto&tl=")
+            .append(enc(target)).append("&dt=t")
+        for (t in texts) qs.append("&q=").append(enc(t))
+        val conn = MjrProxy.openConnection(URL(baseUrl + qs.toString()), proxyFor(proxySettings))
+        conn.connectTimeout = 30000
+        conn.readTimeout = 30000
+        try {
+            if (conn.responseCode !in 200..299) throw TranslateException.badResponse()
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+            return parseResponse(body, texts.size)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
+     * Varian proxy dari [translateCollected] (F1): alur lengkap yang
+     * sama, memakai [translateTextsViaProxy] lewat [proxySettings].
+     */
+    fun translateCollectedViaProxy(
+        collectJson: String,
+        target: String,
+        proxySettings: ProxySettings? = null,
+        translateFn: (List<String>, String) -> List<String> =
+            { texts, tgt -> translateTextsViaProxy(texts, tgt, proxySettings = proxySettings) },
+    ): List<String> {
+        val arr = JSONArray(collectJson)
+        if (arr.length() == 0) throw TranslateException.noText()
+        val capped = (0 until minOf(arr.length(), MAX_TEXTS)).map { arr.getString(it) }
+        val translated = mutableListOf<String>()
+        var i = 0
+        while (i < capped.size) {
+            translated.addAll(translateFn(capped.subList(i, minOf(i + CHUNK_SIZE, capped.size)), target))
+            i += CHUNK_SIZE
+        }
+        return capped.mapIndexed { idx, orig ->
+            val t = translated[idx]
+            if (t.isEmpty()) orig else t
         }
     }
 

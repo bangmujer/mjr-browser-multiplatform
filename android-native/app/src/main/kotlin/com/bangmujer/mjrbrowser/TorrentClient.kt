@@ -5,6 +5,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.Socket
 import java.net.URI
 import java.net.URL
@@ -237,6 +238,38 @@ object TorrentClient {
  * Sequential, satu peer, verifikasi SHA-1 per piece.
  */
 class TorrentDownload(private val meta: TorrentMeta, private val saveDir: String) {
+    /**
+     * Pengaturan + proxy teresolusi (F1, aditif). Konstruktor lama
+     * tanpa proxy dipertahankan (proxy null = langsung seperti
+     * sebelumnya). BELUM TER-WIRE ke pengaturan di app (tidak ada
+     * pemanggil produksi TorrentDownload saat ini — lihat CHANGELOG
+     * Unreleased); konstruktor ini siap dipakai pemanggil kelak.
+     */
+    private var proxySettings: ProxySettings? = null
+    private var proxy: Proxy? = null
+
+    constructor(meta: TorrentMeta, saveDir: String, proxySettings: ProxySettings?) : this(meta, saveDir) {
+        this.proxySettings = proxySettings
+        proxy = MjrProxy.resolve(proxySettings)
+    }
+
+    /** Proxy efektif unduhan ini (untuk tes murni, tanpa jaringan). */
+    internal fun effectiveProxy(): Proxy? = proxy
+
+    /**
+     * Soket ke peer (F1): tanpa proxy = Socket() lama; dengan proxy =
+     * Socket(proxy) — SOCKS5 langsung, HTTP lewat CONNECT — supaya
+     * trafik peer tidak pernah bypass diam-diam ke koneksi langsung.
+     * Kegagalan proxy/CONNECT dilempar ke pemanggil (terlihat sebagai
+     * "Semua peer gagal"), bukan fallback langsung. Perilaku CONNECT
+     * HTTP di perangkat belum dibuktikan (lihat CHANGELOG).
+     */
+    private fun openPeerSocket(ip: String, port: Int): Socket {
+        val sock = if (proxy != null) Socket(proxy) else Socket()
+        sock.connect(InetSocketAddress(ip, port), 10_000)
+        sock.soTimeout = 30_000
+        return sock
+    }
     var progress: Double = 0.0
         private set
     var downloaded: Long = 0
@@ -290,7 +323,8 @@ class TorrentDownload(private val meta: TorrentMeta, private val saveDir: String
                     "info_hash=" + urlEncodeBytes(infoHash) +
                     "&peer_id=" + urlEncodeBytes(peerId) +
                     "&port=6881&uploaded=0&downloaded=$downloaded&left=$totalLeft&compact=1&event=started"
-                val conn = URL(url).openConnection() as HttpURLConnection
+                // F1: announce tracker lewat proxy bila disetel, tanpa fallback diam-diam.
+                val conn = MjrProxy.openConnection(URL(url), proxy)
                 conn.connectTimeout = 15_000
                 conn.readTimeout = 15_000
                 val body = conn.inputStream.readBytes()
@@ -387,9 +421,7 @@ class TorrentDownload(private val meta: TorrentMeta, private val saveDir: String
     }
 
     private fun fetchMetadataFromPeer(infoHash: ByteArray, ip: String, port: Int): ByteArray {
-        val sock = Socket()
-        sock.connect(InetSocketAddress(ip, port), 10_000)
-        sock.soTimeout = 30_000
+        val sock = openPeerSocket(ip, port)
         try {
             val input = sock.getInputStream()
             val out = sock.getOutputStream()
@@ -516,7 +548,7 @@ class TorrentDownload(private val meta: TorrentMeta, private val saveDir: String
         }
         val infoHash = hexToBytes(hashHex)
         val probeMeta = TorrentMeta(name ?: "magnet", 0, emptyList(), trackers, hashHex)
-        val probe = TorrentDownload(probeMeta, saveDir)
+        val probe = TorrentDownload(probeMeta, saveDir, proxySettings)
         val peers = probe.findPeers(infoHash, 0)
         if (peers.isEmpty()) throw IllegalStateException("Tidak ada peer yang menjawab magnet ini.")
         val metadata = fetchMetadataFromMagnet(infoHash, peers)
@@ -615,10 +647,8 @@ class TorrentDownload(private val meta: TorrentMeta, private val saveDir: String
     ) {
         val pieceLength = meta.pieceLength
         val pieces = meta.pieceHashes
-        val sock = Socket()
+        val sock = openPeerSocket(ip, port)
         socket = sock
-        sock.connect(InetSocketAddress(ip, port), 10_000)
-        sock.soTimeout = 30_000
         try {
             val input = sock.getInputStream()
             val out = sock.getOutputStream()

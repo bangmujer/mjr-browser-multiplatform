@@ -34,7 +34,8 @@ class DownloadManagerRemoteControl(
 
     override fun addDownload(url: String): Boolean {
         val result = try {
-            LinkResolver.resolveLink(url, settings.teraboxNdus, settings.cobaltInstance)
+            LinkResolver.resolveLink(url, settings.teraboxNdus, settings.cobaltInstance,
+                ProxySettings(settings.proxyEnabled, settings.proxyHost, settings.proxyPort, settings.proxyType))
         } catch (_: Exception) {
             return false
         }

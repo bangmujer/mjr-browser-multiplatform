@@ -198,6 +198,116 @@ object MeterFormat {
     }
 
     /**
+     * Hasil perbaikan koma: nilai + teks dengan urutan digit yang sama
+     * persis seperti bacaan asal (tidak satu digit pun diubah).
+     */
+    data class CommaRepairResult(
+        val values: List<Double>,
+        val texts: List<String>
+    )
+
+    /**
+     * Perbaikan letak koma terkendala AVG — port MURNI dari
+     * `commaRepair` iOS (MeterOCR.swift, v1.2.81). Untuk tiap baris,
+     * coba semua penempatan satu pemisah desimal dengan urutan digit
+     * dipertahankan (termasuk tanpa pemisah), lalu pilih kombinasi
+     * gabungan yang rata-ratanya cocok dengan AVG dalam toleransi
+     * pembulatan tampil meter. Di antara kombinasi yang cocok, pilih
+     * yang gerakannya paling kecil dari bacaan apa adanya, lalu yang
+     * selisih rata-ratanya paling kecil. Null kalau tidak ada kombinasi
+     * yang cocok — digit yang hilang/rusak tidak bisa diperbaiki dari
+     * sini dan tetap tampil apa adanya untuk koreksi manual.
+     *
+     * Toleransi perbaikan: setengah satuan terakhir AVG ditambah
+     * setengah satuan terakhir fasa, dibatasi toleransi cek AVG;
+     * batas yang persis sama ditolak (epsilon 1e-9), supaya kasus
+     * ambigu jatuh ke koreksi manual, bukan cocok kebetulan.
+     *
+     * BUKAN koreksi digit: fungsi ini tidak pernah menukar/menebak
+     * digit (tidak ada peta kerancuan 8/9/6 di sini, tidak seperti
+     * `correctedPhases` iOS). Guard pemisah tetap berlaku di
+     * [normalized]: string tanpa pemisah tidak pernah dipotong di sana.
+     */
+    fun commaRepair(phaseTexts: List<String>, avg: Double, avgText: String): CommaRepairResult? {
+        if (phaseTexts.size != 3) return null
+        data class Candidate(val text: String, val value: Double, val move: Int)
+        val perRow = mutableListOf<List<Candidate>>()
+        for (text in phaseTexts) {
+            val digits = text.filter { it.isDigit() }
+            if (digits.isEmpty()) return null
+            val sepIndex = text.indexOfFirst { it == ',' || it == '.' }
+            val origin = if (sepIndex >= 0) {
+                text.substring(0, sepIndex).count { it.isDigit() }
+            } else {
+                digits.length
+            }
+            val candidates = mutableListOf<Candidate>()
+            for (k in 0..digits.length) {
+                val s = if (k < digits.length) {
+                    digits.substring(0, k) + "," + digits.substring(k)
+                } else {
+                    digits
+                }
+                val value = s.replace(",", ".").toDoubleOrNull() ?: continue
+                if (!value.isFinite()) continue
+                candidates.add(Candidate(s, value, kotlin.math.abs(k - origin)))
+            }
+            if (candidates.isEmpty()) return null
+            perRow.add(candidates)
+        }
+        val dAvg = decimalsOf(avgText)
+        val cap = avgTolerance(phaseTexts)
+        var bestValues: List<Double>? = null
+        var bestTexts: List<String>? = null
+        var bestMove = Int.MAX_VALUE
+        var bestDiff = Double.MAX_VALUE
+        for (a in perRow[0]) {
+            for (b in perRow[1]) {
+                for (c in perRow[2]) {
+                    val texts = listOf(a.text, b.text, c.text)
+                    val values = listOf(a.value, b.value, c.value)
+                    val mean = values.sum() / 3.0
+                    val diff = kotlin.math.abs(mean - avg)
+                    val dPhase = texts.maxOfOrNull { decimalsOf(it) } ?: 2
+                    val repairTol = minOf(
+                        cap,
+                        0.5 * 10.0.pow(-dAvg.toDouble()) + 0.5 * 10.0.pow(-dPhase.toDouble())
+                    )
+                    if (diff + 1e-9 >= repairTol) continue
+                    val move = a.move + b.move + c.move
+                    if (move > bestMove) continue
+                    if (move == bestMove && diff >= bestDiff) continue
+                    bestValues = values
+                    bestTexts = texts
+                    bestMove = move
+                    bestDiff = diff
+                }
+            }
+        }
+        val values = bestValues ?: return null
+        val texts = bestTexts ?: return null
+        return CommaRepairResult(values, texts)
+    }
+
+    /**
+     * Terapkan perbaikan koma (kalau AVG dilaporkan) lalu aturan
+     * format [normalized]. Tanpa AVG, hasilnya sama dengan
+     * [normalized] saja — cek AVG dilewati, bukan gagal.
+     */
+    fun withCommaRepair(reading: MeterReading, isVoltage: Boolean): MeterReading {
+        val avg = reading.avg
+        val avgText = reading.avgString
+        if (avg == null || avgText == null) return normalized(reading, isVoltage)
+        val repaired = commaRepair(reading.phaseStrings, avg, avgText)
+            ?: return normalized(reading, isVoltage)
+        val repairedReading = reading.copy(
+            phases = repaired.values,
+            phaseStrings = repaired.texts
+        )
+        return normalized(repairedReading, isVoltage)
+    }
+
+    /**
      * String yang DIISI ke form: phaseStrings hasil normalized.
      * Selalu tepat 3 string, atau list kosong kalau bacaan tidak lengkap
      * (pemanggil tidak boleh mengisi apa pun dalam kasus itu).

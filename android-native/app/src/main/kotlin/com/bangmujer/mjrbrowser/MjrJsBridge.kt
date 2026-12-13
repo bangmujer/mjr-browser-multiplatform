@@ -47,6 +47,9 @@ object MjrJsBridge {
         "terabox-share-button.js",
         "terabox-stream.js",
         "generic-stream.js",
+        // Ronde 2 F6b: SEBELUM intercept.js (pembungkus fetch pertama);
+        // aktif hanya bila flag __mjrTrackingStrict disetel native.
+        "tracking-protection.js",
         "intercept.js",
         "forensic-recorder.js",
         "collect-offline-page.js",

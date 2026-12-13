@@ -46,6 +46,16 @@ import java.util.concurrent.Executors
  *   yang diperkecil (MeterPhoto.prepareForAi) — bukan foto asli
  *   utuh, bukan secret apa pun. Tanpa ketukan itu, tidak ada
  *   jaringan yang terjadi dari alur ini.
+ *
+ * Tambahan tahap E2 (Batch F3, aditif — perilaku E1 di atas dipertahankan):
+ * - ML Kit Text Recognition dicoba sebagai pengisi awal kolom (hanya
+ *   kalau kolom masih kosong), belum divalidasi di perangkat; baris
+ *   Token AI tampil setelah fallback AI hanya kalau provider
+ *   melaporkannya; tombol perbaikan koma menawarkan perbaikan letak
+ *   koma terkendala AVG tanpa mengubah digit; type=capture mendapat
+ *   tombol kamera CameraX (izin harus sudah diberikan lewat jalur
+ *   yang sudah ada). RowNet/TFLite dan geometri pita Acrel tetap
+ *   BERUTANG — tidak diklaim di sini.
  */
 class MeterOcrFlow(
     context: Context,
@@ -106,11 +116,14 @@ class MeterOcrFlow(
         }
     }
 
-    private fun showConfirmation(request: MeterRequest) {
+    private fun showConfirmation(request: MeterRequest, overridePhotoBytes: ByteArray? = null) {
         val isVoltage = MeterFormat.isVoltageTitle(request.title)
         // Foto hanya di memori: decode data URL, tidak pernah ditulis ke file.
-        val photoBytes: ByteArray? =
-            if (request.type == "photo") MeterPhoto.decodeDataUrl(request.imageDataUrl) else null
+        // overridePhotoBytes = byte hasil capture kamera (tahap E2), juga di memori saja.
+        val photoBytes: ByteArray? = overridePhotoBytes
+            ?: if (request.type == "photo") MeterPhoto.decodeDataUrl(request.imageDataUrl) else null
+        // Pratinjau di memori (sisi <= 800px): dipakai gambar dialog + ML Kit.
+        val previewBitmap = if (photoBytes != null) MeterPhoto.previewBitmap(photoBytes) else null
 
         val ctx = uiContext
         val box = LinearLayout(ctx).apply {
@@ -119,20 +132,30 @@ class MeterOcrFlow(
         }
         val note = TextView(ctx).apply {
             text = if (request.type == "photo") {
-                "Tahap E1: belum ada OCR on-device di Android (tidak ada model RowNet di build ini). " +
-                    "Foto diterima di memori saja, tidak disimpan. Ketik 3 angka dari display, " +
-                    "atau ketuk \"Baca pakai AI\" di bawah (hanya salinan foto yang diperkecil yang dikirim, atas ketukanmu)."
+                "Tahap E2: ML Kit Text Recognition dicoba pada salinan foto di memori " +
+                    "(belum divalidasi di perangkat — periksa angkanya). Foto diterima di memori " +
+                    "saja, tidak disimpan. Ketik 3 angka dari display, atau ketuk " +
+                    "\"Baca pakai AI\" di bawah (hanya salinan foto yang diperkecil yang dikirim, atas ketukanmu)."
             } else {
-                "Tahap E1: kamera belum tersedia untuk baca meter di Android. " +
-                    "Pilih dulu foto Site Photo di kartu ini lalu ketuk \"Baca meter\" lagi, " +
-                    "atau ketik 3 angka dari display di bawah."
+                "Ketik 3 angka dari display di bawah, atau ambil foto display dengan " +
+                    "tombol kamera (butuh izin kamera yang sudah diberikan). " +
+                    "Pilih dulu foto Site Photo di kartu ini lalu ketuk \"Baca meter\" lagi juga bisa."
             }
             setPadding(0, 0, 0, 16)
         }
         box.addView(note)
 
+        // Dibuka ulang dengan foto hasil capture tanpa mengirim __mjrMeterDone
+        // ke JS (tombol "Baca meter" harus tetap nonaktif sampai dialog baru selesai).
+        var suppressDoneCapture = false
+        val cameraButton = Button(ctx).apply {
+            text = "Ambil foto dengan kamera (CameraX)"
+            visibility = if (request.type == "capture") View.VISIBLE else View.GONE
+        }
+        box.addView(cameraButton)
+
         if (photoBytes != null) {
-            val preview = MeterPhoto.previewBitmap(photoBytes)
+            val preview = previewBitmap
             if (preview != null) {
                 box.addView(ImageView(ctx).apply {
                     setImageBitmap(preview)
@@ -141,6 +164,12 @@ class MeterOcrFlow(
                 })
             }
         }
+
+        val mlKitNote = TextView(ctx).apply {
+            visibility = View.GONE
+            setPadding(0, 0, 0, 16)
+        }
+        box.addView(mlKitNote)
 
         fun labelledEdit(label: String, hint: String): EditText {
             box.addView(TextView(ctx).apply { text = label })
@@ -164,7 +193,27 @@ class MeterOcrFlow(
         val status = TextView(ctx).apply { setPadding(0, 16, 0, 8) }
         box.addView(status)
 
+        // Baris Token AI (tahap E2, port iOS): hanya tampil setelah
+        // fallback AI, dan hanya kalau provider melaporkan token.
+        val tokenView = TextView(ctx).apply {
+            visibility = View.GONE
+            setPadding(0, 0, 0, 8)
+        }
+        box.addView(tokenView)
+
+        // Tombol perbaikan koma (tahap E2): hanya tampil kalau perbaikan
+        // letak koma terkendala AVG berhasil; mengetuknya mengisi kolom
+        // dengan teks hasil perbaikan (digit tidak diubah).
+        var pendingRepair: List<String>? = null
+        val repairButton = Button(ctx).apply {
+            text = "Pakai perbaikan koma (cocok dengan AVG)"
+            visibility = View.GONE
+        }
+        box.addView(repairButton)
+
         fun refreshStatus() {
+            pendingRepair = null
+            repairButton.visibility = View.GONE
             val raw = listOf(
                 phaseA.text.toString(), phaseB.text.toString(), phaseC.text.toString()
             )
@@ -197,7 +246,18 @@ class MeterOcrFlow(
             status.text = if (MeterFormat.avgMatches(normalized.phases, avg, raw)) {
                 "Cocok dengan AVG ✓ (rata-rata ${MeterFormat.displayString(mean)} = AVG ${MeterFormat.displayString(avg)})."
             } else {
-                "Rata-rata ${MeterFormat.displayString(mean)} ≠ AVG ${MeterFormat.displayString(avg)} — periksa lagi angkanya sebelum mengisi."
+                // Saran perbaikan koma terkendala AVG (tahap E2): hanya
+                // saran di layar; tidak ada angka yang diubah diam-diam.
+                val repaired = MeterFormat.commaRepair(raw, avg, avgEdit.text.toString().trim())
+                if (repaired != null && repaired.texts != raw) {
+                    pendingRepair = repaired.texts
+                    repairButton.visibility = View.VISIBLE
+                    "Rata-rata ${MeterFormat.displayString(mean)} ≠ AVG ${MeterFormat.displayString(avg)} — " +
+                        "perbaikan koma cocok dengan AVG ⚠: ${repaired.texts.joinToString(", ")}. " +
+                        "Ketuk tombol di bawah untuk memakai perbaikan itu, atau periksa lagi angkanya."
+                } else {
+                    "Rata-rata ${MeterFormat.displayString(mean)} ≠ AVG ${MeterFormat.displayString(avg)} — periksa lagi angkanya sebelum mengisi."
+                }
             }
         }
 
@@ -212,11 +272,19 @@ class MeterOcrFlow(
         avgEdit.addTextChangedListener(watcher)
         refreshStatus()
 
+        repairButton.setOnClickListener {
+            val repaired = pendingRepair ?: return@setOnClickListener
+            phaseA.setText(repaired[0])
+            phaseB.setText(repaired[1])
+            phaseC.setText(repaired[2])
+            refreshStatus()
+        }
+
         var settled = false
         fun notifyDone() {
             if (!settled) {
                 settled = true
-                onDone(request)
+                if (!suppressDoneCapture) onDone(request)
             }
         }
 
@@ -237,6 +305,7 @@ class MeterOcrFlow(
         aiButton.setOnClickListener {
             if (photoBytes == null) return@setOnClickListener
             aiButton.isEnabled = false
+            tokenView.visibility = View.GONE
             status.text = "Meminta AI membaca foto… (provider + kunci dari tab AI.)"
             aiExecutor.execute {
                 try {
@@ -266,6 +335,20 @@ class MeterOcrFlow(
                         phaseB.setText(MeterAiResponse.formatAiNumber(phases[1]!!))
                         phaseC.setText(MeterAiResponse.formatAiNumber(phases[2]!!))
                         if (avg != null) avgEdit.setText(MeterAiResponse.formatAiNumber(avg))
+                        // Baris Token AI: hanya angka yang dilaporkan
+                        // provider (tidak pernah ditebak); sembunyi kalau
+                        // provider tidak melaporkannya.
+                        val caption = MeterTokenCaption.caption(
+                            result.promptTokens,
+                            result.completionTokens,
+                            result.thinkingTokens
+                        )
+                        if (caption != null) {
+                            tokenView.text = caption
+                            tokenView.visibility = View.VISIBLE
+                        } else {
+                            tokenView.visibility = View.GONE
+                        }
                         aiButton.isEnabled = true
                         refreshStatus()
                     }
@@ -288,6 +371,58 @@ class MeterOcrFlow(
             // kembalikan tombol JS supaya tidak macet nonaktif.
             notifyDone()
             return
+        }
+
+        // Kamera (tahap E2): hanya untuk type=capture; hasil capture
+        // membuka konfirmasi ulang dengan foto itu, tanpa __mjrMeterDone.
+        cameraButton.setOnClickListener {
+            if (!MeterCameraCapture.canAttempt(ctx)) {
+                Toast.makeText(
+                    ctx,
+                    "Izin kamera belum diberikan — izinkan kamera (mis. lewat Pindai QR), lalu coba lagi.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
+            MeterCameraCapture.show(
+                ctx,
+                onPhoto = { bytes ->
+                    suppressDoneCapture = true
+                    try {
+                        dialog.dismiss()
+                    } catch (_: Exception) {
+                    }
+                    showConfirmation(request.copy(type = "photo"), bytes)
+                },
+                onUnavailable = {
+                    // Tetap di dialog manual yang sudah ada.
+                }
+            )
+        }
+
+        // ML Kit (tahap E2, belum divalidasi di perangkat): coba isi
+        // awal kolom dari salinan pratinjau di memori; hanya kalau
+        // kolom masih kosong dan dialog masih tampil.
+        if (previewBitmap != null) {
+            MeterMlKitReader.read(previewBitmap, isVoltage) { reading ->
+                if (!dialog.isShowing) return@read
+                if (reading == null) return@read
+                if (phaseA.text.isNotEmpty() || phaseB.text.isNotEmpty() || phaseC.text.isNotEmpty()) {
+                    return@read
+                }
+                val strings = reading.phaseStrings
+                if (strings.size != 3) return@read
+                phaseA.setText(strings[0])
+                phaseB.setText(strings[1])
+                phaseC.setText(strings[2])
+                if (reading.avgString != null && avgEdit.text.isEmpty()) {
+                    avgEdit.setText(reading.avgString)
+                }
+                mlKitNote.text = "Dibaca ML Kit (teks Latin umum, belum divalidasi di perangkat) — " +
+                    "periksa angkanya sebelum mengisi ke form."
+                mlKitNote.visibility = View.VISIBLE
+                refreshStatus()
+            }
         }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val raw = listOf(

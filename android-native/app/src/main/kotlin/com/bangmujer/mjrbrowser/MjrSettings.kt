@@ -178,6 +178,30 @@ class MjrSettings(context: Context) {
         get() = prefs.getBoolean("pill_swipe_enabled", true)
         set(v) = prefs.edit().putBoolean("pill_swipe_enabled", v).apply()
 
+    /**
+     * HTTPS-Only (ronde 2 F6a, default MATI = perilaku lama): naikkan
+     * navigasi frame utama http -> https, kecuali host lokal/LAN dan
+     * pengecualian pengguna ([httpsOnlyExceptionsJson]).
+     */
+    var httpsOnlyEnabled: Boolean
+        get() = prefs.getBoolean("https_only_enabled", false)
+        set(v) = prefs.edit().putBoolean("https_only_enabled", v).apply()
+
+    /** Pengecualian HTTPS-Only: JSON array host (cocok persis/subdomain). */
+    var httpsOnlyExceptionsJson: String
+        get() = prefs.getString("https_only_exceptions", "[]") ?: "[]"
+        set(v) = prefs.edit().putString("https_only_exceptions", v).apply()
+
+    /**
+     * Perlindungan pelacakan Ketat (ronde 2 F6b, default MATI =
+     * perilaku lama/Standar): blokir subresource pelacak lewat
+     * shouldInterceptRequest + userscript tracking-protection.js +
+     * tolak cookie pihak ketiga. Standar tidak mematikan Safe Browsing.
+     */
+    var trackingProtectionStrict: Boolean
+        get() = prefs.getBoolean("tracking_protection_strict", false)
+        set(v) = prefs.edit().putBoolean("tracking_protection_strict", v).apply()
+
     var searchEngine: String
         get() = prefs.getString("search_engine", "Google") ?: "Google"
         set(v) = prefs.edit().putString("search_engine", v).apply()
@@ -261,6 +285,9 @@ class MjrSettings(context: Context) {
         o.put("searchEngine", searchEngine)
         o.put("gesturesEnabled", gesturesEnabled)
         o.put("pillSwipeEnabled", pillSwipeEnabled)
+        o.put("httpsOnlyEnabled", httpsOnlyEnabled)
+        o.put("httpsOnlyExceptionsJson", httpsOnlyExceptionsJson)
+        o.put("trackingProtectionStrict", trackingProtectionStrict)
         o.put("siteZoomJson", siteZoomJson)
         o.put("bookmarksJson", bookmarksJson)
         o.put("startPageSectionsJson", startPageSectionsJson)
@@ -319,6 +346,9 @@ class MjrSettings(context: Context) {
         if (o.has("searchEngine")) searchEngine = o.optString("searchEngine")
         if (o.has("gesturesEnabled")) gesturesEnabled = o.optBoolean("gesturesEnabled", true)
         if (o.has("pillSwipeEnabled")) pillSwipeEnabled = o.optBoolean("pillSwipeEnabled", true)
+        if (o.has("httpsOnlyEnabled")) httpsOnlyEnabled = o.optBoolean("httpsOnlyEnabled")
+        if (o.has("httpsOnlyExceptionsJson")) httpsOnlyExceptionsJson = o.optString("httpsOnlyExceptionsJson")
+        if (o.has("trackingProtectionStrict")) trackingProtectionStrict = o.optBoolean("trackingProtectionStrict")
         if (o.has("siteZoomJson")) siteZoomJson = o.optString("siteZoomJson")
         if (o.has("bookmarksJson")) bookmarksJson = o.optString("bookmarksJson")
         if (o.has("startPageSectionsJson")) startPageSectionsJson = o.optString("startPageSectionsJson")

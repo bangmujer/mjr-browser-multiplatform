@@ -2,6 +2,7 @@ package com.bangmujer.mjrbrowser
 
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
@@ -15,6 +16,21 @@ data class TeraboxFile(val name: String, val size: Long, val fsId: Long, val isD
  * share/download → dlink → HEAD (Location = link final).
  */
 class TeraboxClient(private val ndus: String) {
+    /** Proxy teresolusi (F1); null = koneksi langsung seperti konstruktor lama. */
+    private var proxy: Proxy? = null
+
+    /**
+     * Konstruktor proxy (F1, aditif): konstruktor lama tanpa proxy
+     * dipertahankan; yang ini menerima [ProxySettings] dari pemanggil
+     * yang punya jalur pengaturan (LinkResolver).
+     */
+    constructor(ndus: String, proxySettings: ProxySettings?) : this(ndus) {
+        proxy = MjrProxy.resolve(proxySettings)
+    }
+
+    /** Proxy efektif klien ini (untuk tes murni, tanpa jaringan). */
+    internal fun effectiveProxy(): Proxy? = proxy
+
     private val cookies = HashMap<String, String>()
 
     private fun apiHost(shareHost: String): String {
@@ -44,7 +60,8 @@ class TeraboxClient(private val ndus: String) {
     }
 
     private fun open(url: String, referer: String, method: String = "GET"): HttpURLConnection {
-        val conn = URL(url).openConnection() as HttpURLConnection
+        // F1: proxy non-null = lewat proxy, tanpa fallback diam-diam.
+        val conn = MjrProxy.openConnection(URL(url), proxy)
         conn.requestMethod = method
         conn.connectTimeout = 30_000
         conn.readTimeout = 30_000

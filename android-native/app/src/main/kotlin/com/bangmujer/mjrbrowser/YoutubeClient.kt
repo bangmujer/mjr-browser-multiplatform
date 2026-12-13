@@ -3,6 +3,7 @@ package com.bangmujer.mjrbrowser
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URL
 
 data class YoutubeCandidate(
@@ -47,7 +48,21 @@ object YoutubeClient {
         }
     }
 
-    fun candidates(url: String): List<YoutubeCandidate> {
+    /**
+     * Proxy yang dipakai jalur jaringan (F1): resolusi murni yang sama
+     * dipakai [candidates] overload proxy; null = langsung (lama).
+     */
+    internal fun proxyFor(settings: ProxySettings?): Proxy? = MjrProxy.resolve(settings)
+
+    /** Jalur lama: tanpa pengaturan proxy = koneksi langsung seperti sebelumnya. */
+    fun candidates(url: String): List<YoutubeCandidate> = candidates(url, null)
+
+    /**
+     * Jalur proxy (F1): [proxySettings] null atau proxy mati/tidak valid
+     * = langsung; proxy nyala = Innertube lewat proxy, tanpa fallback
+     * diam-diam (kegagalan proxy = error).
+     */
+    fun candidates(url: String, proxySettings: ProxySettings?): List<YoutubeCandidate> {
         val videoId = extractVideoId(url)
             ?: throw IllegalArgumentException("Link YouTube tidak dikenali.")
         val payload = JSONObject().apply {
@@ -59,7 +74,7 @@ object YoutubeClient {
                 })
             })
         }.toString()
-        val conn = URL("https://$YT_HOST/youtubei/v1/player").openConnection() as HttpURLConnection
+        val conn = MjrProxy.openConnection(URL("https://$YT_HOST/youtubei/v1/player"), proxyFor(proxySettings))
         conn.requestMethod = "POST"
         conn.connectTimeout = 30_000
         conn.readTimeout = 30_000

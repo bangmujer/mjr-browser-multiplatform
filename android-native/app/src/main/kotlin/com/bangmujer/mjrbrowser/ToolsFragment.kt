@@ -142,11 +142,27 @@ class ToolsFragment : Fragment() {
             isChecked = settings.pillSwipeEnabled
         }
         saveParent.addView(pillSwipeCheck, saveParent.indexOfChild(binding.saveSettingsButton))
+        // Ronde 2 F6a/F6b: HTTPS-Only + pelacakan Ketat (keduanya
+        // default mati = perilaku lama). Perubahan berlaku untuk
+        // navigasi/tab berikutnya; tab aktif perlu dimuat ulang
+        // untuk flag userscript pelacakan (flag disetel saat injeksi).
+        val httpsOnlyCheck = android.widget.CheckBox(requireContext()).apply {
+            text = "HTTPS-Only: naikkan navigasi http ke https (kecuali situs lokal/LAN)"
+            isChecked = settings.httpsOnlyEnabled
+        }
+        saveParent.addView(httpsOnlyCheck, saveParent.indexOfChild(binding.saveSettingsButton))
+        val trackingStrictCheck = android.widget.CheckBox(requireContext()).apply {
+            text = "Perlindungan pelacakan Ketat: blokir subresource pelacak + tolak cookie pihak ketiga"
+            isChecked = settings.trackingProtectionStrict
+        }
+        saveParent.addView(trackingStrictCheck, saveParent.indexOfChild(binding.saveSettingsButton))
         binding.saveSettingsButton.setOnClickListener {
             settings.teraboxNdus = binding.ndusInput.text.toString().trim().ifEmpty { null }
             settings.cobaltInstance = binding.cobaltInput.text.toString().trim().ifEmpty { "api.cobalt.tools" }
             settings.gesturesEnabled = gestureCheck.isChecked
             settings.pillSwipeEnabled = pillSwipeCheck.isChecked
+            settings.httpsOnlyEnabled = httpsOnlyCheck.isChecked
+            settings.trackingProtectionStrict = trackingStrictCheck.isChecked
             for ((service, input) in debridInputs) {
                 settings.setDebridKey(service, input.text.toString().trim().ifEmpty { null })
             }
