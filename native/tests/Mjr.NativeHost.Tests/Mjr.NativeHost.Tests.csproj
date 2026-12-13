@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Mjr.NativeHost.Tests</RootNamespace>
+    <AssemblyName>Mjr.NativeHost.Tests</AssemblyName>
+    <!--
+      Harness uji murni TANPA framework uji dan TANPA jaringan (tidak
+      ada PackageReference supaya `dotnet build/run` jalan offline).
+      File logika host di-link dari proyek Mjr.NativeHost (Program.cs
+      TIDAK di-link: titik masuknya milik host, bukan uji). File ini
+      BARU; tidak ada test lama yang diubah. Proyek ini belum masuk
+      Mjr.sln — main agent wajib menambahkannya (lihat README.md).
+    -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\Mjr.NativeHost\HostConstants.cs" Link="Host\HostConstants.cs" />
+    <Compile Include="..\..\src\Mjr.NativeHost\NativeFraming.cs" Link="Host\NativeFraming.cs" />
+    <Compile Include="..\..\src\Mjr.NativeHost\Messages.cs" Link="Host\Messages.cs" />
+    <Compile Include="..\..\src\Mjr.NativeHost\CaptureRules.cs" Link="Host\CaptureRules.cs" />
+    <Compile Include="..\..\src\Mjr.NativeHost\ExtensionSeen.cs" Link="Host\ExtensionSeen.cs" />
+    <Compile Include="..\..\src\Mjr.NativeHost\UrlRules.cs" Link="Host\UrlRules.cs" />
+    <Compile Include="..\..\src\Mjr.NativeHost\JobQueue.cs" Link="Host\JobQueue.cs" />
+    <Compile Include="..\..\src\Mjr.NativeHost\MjrSettingsReader.cs" Link="Host\MjrSettingsReader.cs" />
+    <Compile Include="..\..\src\Mjr.NativeHost\RecentStore.cs" Link="Host\RecentStore.cs" />
+    <Compile Include="..\..\src\Mjr.NativeHost\BrowserWake.cs" Link="Host\BrowserWake.cs" />
+    <Compile Include="..\..\src\Mjr.NativeHost\HostDispatcher.cs" Link="Host\HostDispatcher.cs" />
+    <Compile Include="..\..\src\Mjr.NativeHost\HostLogger.cs" Link="Host\HostLogger.cs" />
+  </ItemGroup>
+
+</Project>
