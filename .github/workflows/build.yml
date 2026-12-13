@@ -59,7 +59,7 @@ jobs:
       # TorrentDownloadTest needs a live seeder + tracker rig on [::1],
       # so it runs locally only — see android-native/app/src/test.
       - run: cd android-native && bash gradlew testDebugUnitTest --tests "com.bangmujer.mjrbrowser.PlatformClientsTest" --tests "com.bangmujer.mjrbrowser.Slice5Test" --console=plain
-      - run: cd android-native && bash gradlew assembleDebug --console=plain
+      - run: cd android-native && bash gradlew assembleDebug --console=plain --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: mjr-android-native
