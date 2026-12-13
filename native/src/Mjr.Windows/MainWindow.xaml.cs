@@ -93,6 +93,13 @@ public partial class MainWindow : Window
 
     private void NavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        // Guard pola yang sama seperti handler SelectionChanged lain di file
+        // ini: event ini juga menyala saat InitializeComponent (ListBoxItem
+        // Browser IsSelected="True" di XAML), sebelum BrowserPage dkk.
+        // dibuat — tanpa guard, baris BrowserPage di bawah melempar
+        // NullReferenceException dan proses mati (Event 1026). State
+        // default XAML sudah menampilkan BrowserPage, jadi lewati saja.
+        if (!IsLoaded || BrowserPage == null) return;
         if (NavList.SelectedItem is not ListBoxItem item) return;
         var tag = item.Tag?.ToString() ?? "Browser";
         BrowserPage.Visibility = tag == "Browser" ? Visibility.Visible : Visibility.Collapsed;
