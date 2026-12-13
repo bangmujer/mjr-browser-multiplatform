@@ -59,7 +59,7 @@ jobs:
       # TorrentDownloadTest needs a live seeder + tracker rig on [::1],
       # so it runs locally only — see android-native/app/src/test.
       - run: cd android-native && bash gradlew testDebugUnitTest --tests "com.bangmujer.mjrbrowser.PlatformClientsTest" --tests "com.bangmujer.mjrbrowser.Slice5Test" --console=plain
-      - run: cd android-native && bash gradlew assembleDebug --console=plain --stacktrace
+      - run: cd android-native && bash gradlew assembleDebug --console=plain
       - uses: actions/upload-artifact@v4
         with:
           name: mjr-android-native
@@ -97,7 +97,10 @@ jobs:
           name: mjr-android-native
           path: dist
       - run: |
-          mv dist/app-debug.apk dist/MJRBrowser.apk
+          VER="${{ steps.version.outputs.version }}"
+          mv dist/app-debug.apk "dist/MJRBrowser-v$VER.apk"
+          mv dist/MJRBrowser-Windows-Setup.exe "dist/MJRBrowser-v$VER-Windows-Setup.exe"
+          mv dist/MJRBrowser-linux.deb "dist/MJRBrowser-v$VER-linux.deb"
           ls -la dist
       # Standard release notes (see .github/scripts/make-release-body.sh):
       # What's New / Improvements / Bug Fixes come from CHANGELOG.md,
@@ -113,18 +116,18 @@ jobs:
           body_path: body-v.md
           prerelease: ${{ steps.version.outputs.prerelease }}
           files: |
-            dist/MJRBrowser.apk
-            dist/MJRBrowser-Windows-Setup.exe
-            dist/MJRBrowser-linux.deb
+            dist/MJRBrowser-v${{ steps.version.outputs.version }}.apk
+            dist/MJRBrowser-v${{ steps.version.outputs.version }}-Windows-Setup.exe
+            dist/MJRBrowser-v${{ steps.version.outputs.version }}-linux.deb
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: "MJR Browser latest"
           body_path: body-latest.md
           files: |
-            dist/MJRBrowser.apk
-            dist/MJRBrowser-Windows-Setup.exe
-            dist/MJRBrowser-linux.deb
+            dist/MJRBrowser-v${{ steps.version.outputs.version }}.apk
+            dist/MJRBrowser-v${{ steps.version.outputs.version }}-Windows-Setup.exe
+            dist/MJRBrowser-v${{ steps.version.outputs.version }}-linux.deb
       # action-gh-release memperbarui rilis `latest` tapi TIDAK memindahkan
       # tag git `latest` (tag sempat basi di v0.1.1) — pindahkan manual.
       - name: Move latest tag to this release
