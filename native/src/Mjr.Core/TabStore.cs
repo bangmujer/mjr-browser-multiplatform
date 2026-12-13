@@ -124,7 +124,7 @@ public static class TabStore
                 url,
                 groupId,
                 lastUsed,
-                isIncognito: false));
+                IsIncognito: false));
         }
         return list;
     }

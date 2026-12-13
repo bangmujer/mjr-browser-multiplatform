@@ -198,7 +198,7 @@ public static class MeterFormat
     /// </summary>
     public static MeterReading Validate(IReadOnlyList<double> phases, double? avg)
     {
-        var strings = phases.Select(DisplayString).ToList();
+        var strings = phases.Select(p => DisplayString(p)).ToList();
         if (phases.Count != 3 || avg == null)
         {
             return new MeterReading(phases.ToList(), strings, null, null, MeterAvgStatus.Unverified);
