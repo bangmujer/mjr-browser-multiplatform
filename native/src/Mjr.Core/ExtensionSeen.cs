@@ -66,7 +66,7 @@ public static class ExtensionSeen
             browser = browser.Trim();
             version = (version ?? "").Trim();
             var existed = File.Exists(FilePath);
-            var lines = existed ? ParseSeen(File.ReadAllText(FilePath)) : new List<(string, string)>();
+            List<(string Browser, string Version)> lines = existed ? ParseSeen(File.ReadAllText(FilePath)) : new();
             if (existed && lines.Contains((browser, version))) return;
             lines.RemoveAll(l => string.Equals(l.Browser, browser, StringComparison.OrdinalIgnoreCase));
             lines.Add((browser, version));
@@ -83,7 +83,7 @@ public static class ExtensionSeen
     /// <summary>Parse isi file extension-seen: baris kosong dilewati; baris tanpa tab = nama browser saja, versi "".</summary>
     public static List<(string Browser, string Version)> ParseSeen(string text)
     {
-        var result = new List<(string, string)>();
+        var result = new List<(string Browser, string Version)>();
         foreach (var line in text.Split('\n'))
         {
             var trimmed = line.TrimEnd('\r');
