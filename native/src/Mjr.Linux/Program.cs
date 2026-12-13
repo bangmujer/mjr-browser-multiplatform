@@ -47,7 +47,9 @@ public static class Program
         Array.Copy(args, 0, argv, 1, args.Length);
         // v0.7.0 Batch C: proxy dari pengaturan (berlaku saat CEF start;
         // ubah proxy → restart aplikasi). DNS kustom hanya tersimpan.
-        var proxyArg = Mjr.Core.MjrSettings.Load().Proxy.ProxyServerArg;
+        // Argumen tervalidasi (port MjrProxy): host kosong / port di luar
+        // 1-65535 = proxy mati, bukan argumen sampah ke CEF.
+        var proxyArg = Mjr.Core.MjrSettings.Load().Proxy.ValidatedProxyServerArg;
         if (proxyArg != null)
         {
             var extended = new string[argv.Length + 1];
@@ -112,6 +114,8 @@ public sealed class MainWindow : Window
     private readonly List<BrowserTab> _browserTabs = new();
     private readonly ClosedTabStack _closedTabs = new();
     private BrowserTab? _activeBrowserTab;
+    /// <summary>Terakhir dipakai per tab (persistensi tab F5, port Android lastUsedAt).</summary>
+    private readonly Dictionary<Guid, long> _tabLastUsedAt = new();
     private readonly Box _browserHost;
     private readonly Overlay _browserOverlay;
     private readonly ScrolledWindow _startPageScroll;
@@ -348,7 +352,11 @@ public sealed class MainWindow : Window
         _startPageScroll.Hide();
         _browserOverlay.AddOverlay(_startPageScroll);
         _notebook.AppendPage(_browserOverlay, new Label("🌐 Browser"));
-        NewTab(startUrl == "https://www.google.com" ? null : startUrl);
+        // F5: URL dari argumen (buka link dari luar) selalu menang;
+        // selain itu pulihkan tab tersimpan (muat ulang segar), atau
+        // tab halaman awal seperti sebelumnya bila tidak ada.
+        if (startUrl != "https://www.google.com") NewTab(startUrl);
+        else if (!RestorePersistedTabs()) NewTab();
 
         // Tab Unduh: antrean + progres + Tempel Link (slice 3).
         var dlScroll = new ScrolledWindow();
@@ -675,6 +683,8 @@ public sealed class MainWindow : Window
         // _addressEntry/_statusLabel sudah ada — dulu di konstruktor).
         Add(vbox);
         DeleteEvent += (_, _) => Application.Quit();
+        // Simpan sesi tab saat jendela ditutup (app keluar).
+        DeleteEvent += (_, _) => PersistTabs();
         KeyPressEvent += (_, e) =>
         {
             // v0.8.2: pintasan lewat pemetaan bersama (Mjr.Core.KeyboardShortcuts).
@@ -724,6 +734,8 @@ public sealed class MainWindow : Window
         {
             tab.Url = addr;
             tab.Title = TitleForUrl(addr);
+            // Navigasi baru membersihkan error muat sebelumnya (seperti iOS clearLoadError).
+            tab.PendingLoadError = null;
             if (_activeBrowserTab != tab) return;
             _addressEntry.Text = addr;
             if (addr.Length > 0 && tab.IsStartPage)
@@ -764,16 +776,26 @@ public sealed class MainWindow : Window
         });
         view.ShareRequested += json => Application.Invoke((_, _) => _statusLabel.Text = "Share Terabox: " + json);
         view.DevToolsMessage += json => DevToolsStore.Instance.RecordFromJson(tab.Id.ToString(), json);
+        view.MeterMessage += json => Application.Invoke((_, _) => ShowMeterConfirmation(tab, json));
+        view.LoadErrorOccurred += info => Application.Invoke((_, _) => OnLoadError(tab, info));
+        view.HttpStatusFinished += (status, url) => Application.Invoke((_, _) =>
+        {
+            if (status >= 400) OnLoadError(tab, LoadErrorInfo.ForHttpStatus(status, url));
+            else tab.PendingLoadError = null;
+        });
         _browserTabs.Add(tab);
+        _tabLastUsedAt[tab.Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         _browserHost.PackStart(view, true, true, 0);
         view.Hide();
         ActivateBrowserTab(tab);
+        PersistTabs();
         return tab;
     }
 
     private void ActivateBrowserTab(BrowserTab tab)
     {
         _activeBrowserTab = tab;
+        _tabLastUsedAt[tab.Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var t in _browserTabs)
         {
             if (t == tab) t.View.Show(); else t.View.Hide();
@@ -786,6 +808,258 @@ public sealed class MainWindow : Window
         }
         else _startPageScroll.Hide();
         RefreshBrowserTabStrip();
+        PersistTabs();
+        ShowPendingLoadError(tab);
+    }
+
+    /// <summary>Tampilkan sheet error yang tertunda untuk tab ini (sekali, lalu dibersihkan).</summary>
+    private void ShowPendingLoadError(BrowserTab tab)
+    {
+        var pending = tab.PendingLoadError;
+        if (pending == null) return;
+        tab.PendingLoadError = null;
+        ShowLoadErrorDialog(tab, pending);
+    }
+
+    /// <summary>Catat error muat untuk tab; tampilkan sheet-nya bila tab sedang aktif.</summary>
+    private void OnLoadError(BrowserTab tab, LoadErrorInfo info)
+    {
+        tab.PendingLoadError = info;
+        if (_activeBrowserTab != tab) return;
+        ShowPendingLoadError(tab);
+    }
+
+    /// <summary>
+    /// Sheet error muat halaman (port iOS loadErrorSheet, Opsi D):
+    /// alasan + alamat (bisa diseleksi/disalin manual) + kode error,
+    /// Muat Ulang / Salin alamat / Tutup. Untuk error jaringan DAN
+    /// status HTTP, seperti iOS v1.2.84.
+    /// </summary>
+    private void ShowLoadErrorDialog(BrowserTab tab, LoadErrorInfo info)
+    {
+        var dialog = new Dialog(info.Title, this, DialogFlags.Modal);
+        dialog.SetDefaultSize(460, 380);
+        var content = (Box)dialog.ContentArea;
+        content.PackStart(new Label("⚠") { Halign = Align.Center }, false, false, 4);
+        content.PackStart(new Label(info.Title) { Halign = Align.Center, Wrap = true }, false, false, 4);
+        content.PackStart(new Label(info.Message) { Halign = Align.Center, Wrap = true }, false, false, 8);
+        content.PackStart(new Label("Alamat:") { Halign = Align.Start }, false, false, 4);
+        content.PackStart(new Label(info.Address) { Halign = Align.Start, Selectable = true, Wrap = true }, false, false, 4);
+        content.PackStart(new Label("Kode error:") { Halign = Align.Start }, false, false, 4);
+        content.PackStart(new Label(info.Code.ToString()) { Halign = Align.Start, Selectable = true }, false, false, 4);
+        dialog.AddButton("Salin alamat", ResponseType.Apply);
+        dialog.AddButton("Tutup", ResponseType.Cancel);
+        dialog.AddButton("Muat Ulang", ResponseType.Accept);
+        dialog.ShowAll();
+        while (true)
+        {
+            var resp = (ResponseType)dialog.Run();
+            if (resp == ResponseType.Apply)
+            {
+                try
+                {
+                    var clip = Gtk.Clipboard.Get(Gdk.Atom.Intern("CLIPBOARD", false));
+                    clip.Text = info.Address;
+                }
+                catch { }
+                continue;
+            }
+            if (resp == ResponseType.Accept) tab.View.Reload();
+            break;
+        }
+        dialog.Destroy();
+    }
+
+    // --- Persistensi tab (F5, port Android TabStore Batch C / iOS saveTabs) ---
+    /// <summary>
+    /// Simpan tab biasa ke disk (TabStore). Tab incognito dan tab halaman
+    /// awal dibuang oleh TabStore.Serialize — tidak pernah tertulis.
+    /// Gagal tulis tidak mengganggu tab yang sedang berjalan.
+    /// </summary>
+    private void PersistTabs()
+    {
+        try
+        {
+            var records = _browserTabs.Select(t => new SavedTabRecord(
+                t.Id.ToString(),
+                t.Title,
+                t.IsStartPage ? "" : t.Url,
+                t.GroupId,
+                _tabLastUsedAt.TryGetValue(t.Id, out var at) ? at : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                t.IsIncognito)).ToList();
+            TabStore.Save(records, _activeBrowserTab?.Id.ToString());
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Pulihkan tab tersimpan saat launch. Mengembalikan true bila ada
+    /// tab yang dipulihkan (tab dimuat segar dari URL-nya — state CEF
+    /// tidak disimpan di disk, sama seperti iOS reload segar; riwayat
+    /// back/forward tidak dipulihkan). False = tidak ada file/isi.
+    /// </summary>
+    private bool RestorePersistedTabs()
+    {
+        SavedTabSession session;
+        try { session = TabStore.Load(); } catch { return false; }
+        if (session.Tabs.Count == 0) return false;
+        BrowserTab? active = null;
+        foreach (var r in session.Tabs)
+        {
+            var tab = NewTab(r.Url, groupId: r.GroupId);
+            tab.Title = r.Title;
+            _tabLastUsedAt[tab.Id] = r.LastUsedAtUnixMs;
+            if (r.Id == session.ActiveTabId) active = tab;
+        }
+        if (active != null) ActivateBrowserTab(active);
+        RefreshBrowserTabStrip();
+        PersistTabs();
+        return true;
+    }
+
+    // --- Baca meter tahap E1 (F5, port Android MeterOcrFlow) ---
+    /// <summary>
+    /// Terima pesan bridge MjrMeterOCR dari auto-normal.js (hanya host
+    /// inspeksi yang boleh membuka konfirmasi — pertahanan kedua di
+    /// samping gate JS). Foto hanya di memori; isi/batal dieksekusi
+    /// lewat __mjrMeterFill/__mjrMeterDone setelah pengguna memutuskan.
+    /// Dialog mengikuti pola Run-loop dialog GTK lain di file ini.
+    /// </summary>
+    private void ShowMeterConfirmation(BrowserTab tab, string json)
+    {
+        var request = MeterRequestParser.Parse(json);
+        if (request == null) return;
+        if (!MeterInspection.IsInspectionUrl(tab.Url)) return;
+        var isVoltage = MeterFormat.IsVoltageTitle(request.Title);
+        var photoBytes = MeterPhoto.DecodeDataUrl(request.ImageDataUrl);
+
+        var dialog = new Dialog("Periksa angka meter" + (isVoltage ? " (tegangan)" : ""), this, DialogFlags.Modal);
+        dialog.SetDefaultSize(460, 520);
+        var content = (Box)dialog.ContentArea;
+        content.PackStart(new Label(request.Type == "photo"
+            ? "Tahap E1: belum ada OCR on-device di desktop (tidak ada model RowNet di build ini). Foto diterima di memori saja, tidak disimpan. Ketik 3 angka dari display, atau ketuk \"Baca pakai AI\" (hanya salinan foto yang dikirim, atas ketukanmu)."
+            : "Tahap E1: kamera belum tersedia untuk baca meter di desktop. Pilih dulu foto Site Photo di kartu ini lalu ketuk \"Baca meter\" lagi, atau ketik 3 angka dari display di bawah.")
+        { Halign = Align.Start, Wrap = true }, false, false, 8);
+        if (photoBytes != null)
+        {
+            content.PackStart(new Label($"Foto di memori: {photoBytes.Length / 1024} KB (tidak disimpan, tidak diubah).")
+            { Halign = Align.Start, Wrap = true }, false, false, 8);
+        }
+        var phaseA = new Entry { PlaceholderText = "mis. 88,52" };
+        var phaseB = new Entry { PlaceholderText = "mis. 88,52" };
+        var phaseC = new Entry { PlaceholderText = "mis. 88,52" };
+        var avgEntry = new Entry { PlaceholderText = "kosongkan kalau layar tidak menampilkan AVG" };
+        content.PackStart(new Label("Fasa A") { Halign = Align.Start }, false, false, 2);
+        content.PackStart(phaseA, false, false, 4);
+        content.PackStart(new Label("Fasa B") { Halign = Align.Start }, false, false, 2);
+        content.PackStart(phaseB, false, false, 4);
+        content.PackStart(new Label("Fasa C") { Halign = Align.Start }, false, false, 2);
+        content.PackStart(phaseC, false, false, 4);
+        content.PackStart(new Label("AVG (opsional — hanya dicek, TIDAK diisi ke form)") { Halign = Align.Start }, false, false, 2);
+        content.PackStart(avgEntry, false, false, 4);
+        var statusLabel = new Label("") { Halign = Align.Start, Wrap = true };
+        content.PackStart(statusLabel, false, false, 4);
+
+        void RefreshStatus()
+        {
+            var raw = new[] { phaseA.Text, phaseB.Text, phaseC.Text };
+            var phases = raw.Select(MeterFormat.ParseDisplayString).ToList();
+            if (phases.Any(p => p == null))
+            {
+                statusLabel.Text = "Isi ketiga kolom fasa dengan angka dulu.";
+                return;
+            }
+            var avgText = avgEntry.Text.Trim();
+            if (avgText.Length == 0)
+            {
+                statusLabel.Text = "AVG kosong — cek AVG dilewati (layar 3 baris / belum ada pembacaan). Periksa angkanya, lalu isi ke form.";
+                return;
+            }
+            var avg = MeterFormat.ParseDisplayString(avgText);
+            if (avg == null)
+            {
+                statusLabel.Text = "AVG bukan angka — cek AVG dilewati.";
+                return;
+            }
+            var reading = new MeterReading(phases.Select(p => p!.Value).ToList(), raw.ToList(), avg, null, MeterAvgStatus.Unverified);
+            var normalized = MeterFormat.Normalized(reading, isVoltage);
+            var mean = normalized.Phases.Sum() / 3.0;
+            statusLabel.Text = MeterFormat.AvgMatches(normalized.Phases, avg, raw)
+                ? $"Cocok dengan AVG ✓ (rata-rata {MeterFormat.DisplayString(mean)} = AVG {MeterFormat.DisplayString(avg.Value)})."
+                : $"Rata-rata {MeterFormat.DisplayString(mean)} ≠ AVG {MeterFormat.DisplayString(avg.Value)} — periksa lagi angkanya sebelum mengisi.";
+        }
+        phaseA.Changed += (_, _) => RefreshStatus();
+        phaseB.Changed += (_, _) => RefreshStatus();
+        phaseC.Changed += (_, _) => RefreshStatus();
+        avgEntry.Changed += (_, _) => RefreshStatus();
+        RefreshStatus();
+
+        if (photoBytes != null) dialog.AddButton("Baca pakai AI", ResponseType.Apply);
+        dialog.AddButton("Batal", ResponseType.Cancel);
+        dialog.AddButton("Isi ke form", ResponseType.Accept);
+        dialog.ShowAll();
+        var settled = false;
+        void NotifyDone()
+        {
+            if (settled) return;
+            settled = true;
+            _ = tab.View.EvalAsync(MeterFillScript.BuildDoneScript(request));
+        }
+        while (true)
+        {
+            var resp = (ResponseType)dialog.Run();
+            if (resp == ResponseType.Apply && photoBytes != null)
+            {
+                statusLabel.Text = "Meminta AI membaca foto… (provider + kunci dari tab AI.)";
+                try
+                {
+                    using var client = new AiClient(AiSettings.Load());
+                    var result = client.ChatAsync(
+                        new[] { new AiMessage { Role = "user", Content = MeterAiResponse.Prompt } },
+                        systemPrompt: MeterAiResponse.SystemPrompt,
+                        attachment: AiAttachment.FromImageBytes("display.jpg", "image/jpeg", photoBytes))
+                        .GetAwaiter().GetResult();
+                    var rows = MeterAiResponse.ParseRows(result.Text)
+                        ?? throw new InvalidOperationException("AI tidak mengembalikan baris angka. Periksa fotonya atau edit manual.");
+                    if (rows[0] == null || rows[1] == null || rows[2] == null)
+                        throw new InvalidOperationException("AI tidak membaca semua baris fasa. Periksa fotonya atau edit manual.");
+                    phaseA.Text = MeterAiResponse.FormatAiNumber(rows[0]!.Value);
+                    phaseB.Text = MeterAiResponse.FormatAiNumber(rows[1]!.Value);
+                    phaseC.Text = MeterAiResponse.FormatAiNumber(rows[2]!.Value);
+                    if (rows.Count == 4 && rows[3] != null) avgEntry.Text = MeterAiResponse.FormatAiNumber(rows[3]!.Value);
+                    RefreshStatus();
+                }
+                catch (Exception ex)
+                {
+                    statusLabel.Text = "AI gagal: " + ex.Message;
+                }
+                continue;
+            }
+            if (resp == ResponseType.Accept)
+            {
+                var raw = new[] { phaseA.Text, phaseB.Text, phaseC.Text };
+                var phases = raw.Select(MeterFormat.ParseDisplayString).ToList();
+                if (phases.Any(p => p == null))
+                {
+                    statusLabel.Text = "Isi ketiga kolom fasa dengan angka dulu.";
+                    continue;
+                }
+                var avgText = avgEntry.Text.Trim();
+                var avg = avgText.Length == 0 ? null : MeterFormat.ParseDisplayString(avgText);
+                var reading = new MeterReading(phases.Select(p => p!.Value).ToList(), raw.ToList(), avg, null, MeterAvgStatus.Unverified);
+                var fill = MeterFormat.FillStrings(reading, isVoltage);
+                if (fill.Count != 3)
+                {
+                    statusLabel.Text = "Bacaan tidak lengkap — tidak ada yang diisi ke form. Periksa angkanya.";
+                    continue;
+                }
+                settled = true;
+                _ = tab.View.EvalAsync(MeterFillScript.BuildFillScript(request, fill));
+            }
+            break;
+        }
+        dialog.Destroy();
+        NotifyDone();
     }
 
     private void RefreshBrowserTabStrip()
@@ -863,13 +1137,16 @@ public sealed class MainWindow : Window
             // Tab terakhir: reset jadi halaman awal yang segar (ala iOS),
             // bukan menutup jendela.
             ShowStartPage(tab);
+            PersistTabs();
             return;
         }
         var idx = _browserTabs.IndexOf(tab);
         _browserTabs.Remove(tab);
+        _tabLastUsedAt.Remove(tab.Id);
         _browserHost.Remove(tab.View);
         tab.View.Destroy();
         ActivateBrowserTab(_browserTabs[Math.Max(0, idx - 1)]);
+        PersistTabs();
     }
 
     private void ReopenClosedTab()
@@ -3092,9 +3369,9 @@ public sealed class MainWindow : Window
                 text.Markup = MarkdownToPango(MarkdownParser.Parse(m.Content));
             }
             stack.PackStart(text, false, false, 0);
-            if (!isUser && (m.PromptTokens != null || m.CompletionTokens != null))
+            if (!isUser && (m.PromptTokens != null || m.CompletionTokens != null || m.ThinkingTokens != null))
             {
-                stack.PackStart(new Label($"Token: {m.PromptTokens?.ToString() ?? "?"} in / {m.CompletionTokens?.ToString() ?? "?"} out") { Halign = Align.Start }, false, false, 0);
+                stack.PackStart(new Label($"Token: {m.PromptTokens?.ToString() ?? "?"} in / {m.CompletionTokens?.ToString() ?? "?"} out" + (m.ThinkingTokens != null ? $" + {m.ThinkingTokens} berpikir" : "")) { Halign = Align.Start }, false, false, 0);
             }
             frame.Add(stack);
             _aiMessagesBox.PackStart(frame, false, false, 0);
@@ -3207,7 +3484,7 @@ public sealed class MainWindow : Window
         {
             using var client = new AiClient(_aiSettings);
             string reply;
-            int? promptTokens = null, completionTokens = null;
+            int? promptTokens = null, completionTokens = null, thinkingTokens = null;
             if (MjrSettings.Load().AiAgentEnabled)
             {
                 // v0.6.0: mode agen — alat dipanggil model, tiap alat minta izin.
@@ -3222,6 +3499,7 @@ public sealed class MainWindow : Window
                 reply = result.Text;
                 promptTokens = result.PromptTokens;
                 completionTokens = result.CompletionTokens;
+                thinkingTokens = result.ThinkingTokens;
             }
             session.Messages.Add(new AiMessage
             {
@@ -3229,6 +3507,7 @@ public sealed class MainWindow : Window
                 Content = reply.Length == 0 ? "(AI tidak mengembalikan teks.)" : reply,
                 PromptTokens = promptTokens,
                 CompletionTokens = completionTokens,
+                ThinkingTokens = thinkingTokens,
             });
         }
         catch (Exception ex)
@@ -3536,22 +3815,100 @@ public sealed class MainWindow : Window
         dialog.Destroy();
     }
 
+    /// <summary>
+    /// Pengaturan AI (port Android AiFragment Batch A): pilih provider
+    /// bernama, kunci per provider (SecretStore), model per provider,
+    /// katalog dari AiProviders. Custom = perilaku lama (base URL +
+    /// model + kunci generik, default). Berpindah provider memuat
+    /// draf/kunci/model provider itu; draf yang belum disimpan tidak
+    /// hilang saat bolak-balik provider. Base URL hanya bisa diubah
+    /// untuk Custom — provider bernama memakai endpoint tetapnya.
+    /// </summary>
     private void ShowAiSettings()
     {
+        var stored = MjrSettings.Load();
+        var drafts = new Dictionary<string, (string Base, string Key, string Model)>();
+        (string Base, string Key, string Model) DraftFor(AiProvider p)
+        {
+            if (drafts.TryGetValue(p.DisplayName, out var d)) return d;
+            var baseUrl = p.FixedBaseUrl ?? (string.IsNullOrEmpty(stored.AiBaseUrl) ? AiDefaults.BaseUrl : stored.AiBaseUrl);
+            var key = AiSettings.LoadKeyFor(p) ?? "";
+            var model = p == AiProviders.Custom
+                ? (stored.AiModel ?? "")
+                : (stored.AiModelsByProvider.TryGetValue(p.DisplayName, out var m) ? m : p.DefaultModel);
+            var draft = (baseUrl, key, model);
+            drafts[p.DisplayName] = draft;
+            return draft;
+        }
+
         var dialog = new Dialog("Pengaturan AI", this, DialogFlags.Modal);
-        dialog.SetDefaultSize(520, 340);
+        dialog.SetDefaultSize(520, 480);
         var content = (Box)dialog.ContentArea;
-        content.PackStart(new Label("Base URL (OpenAI-compatible):") { Halign = Align.Start }, false, false, 4);
-        var baseEntry = new Entry { Text = _aiSettings.BaseUrl };
+        content.PackStart(new Label("Provider AI:") { Halign = Align.Start }, false, false, 4);
+        var providerBox = new ComboBoxText();
+        foreach (var p in AiProviders.All) providerBox.AppendText(p.DisplayName);
+        content.PackStart(providerBox, false, false, 4);
+        var noteLabel = new Label("") { Halign = Align.Start, Wrap = true };
+        content.PackStart(noteLabel, false, false, 4);
+        content.PackStart(new Label("Base URL:") { Halign = Align.Start }, false, false, 4);
+        var baseEntry = new Entry();
         content.PackStart(baseEntry, false, false, 4);
         content.PackStart(new Label("Kunci API:") { Halign = Align.Start }, false, false, 4);
-        var keyEntry = new Entry { Text = _aiSettings.ApiKey, Visibility = false };
+        var keyEntry = new Entry { Visibility = false };
         content.PackStart(keyEntry, false, false, 4);
-        content.PackStart(new Label("Model (mis. gpt-4o-mini):") { Halign = Align.Start }, false, false, 4);
-        var modelEntry = new Entry { Text = _aiSettings.Model };
+        content.PackStart(new Label("Model:") { Halign = Align.Start }, false, false, 4);
+        var modelEntry = new Entry();
         content.PackStart(modelEntry, false, false, 4);
-        var msg = new Label("Kunci disimpan aman di perangkat. Provider tidak dibundel — pakai kunci API sendiri.") { Halign = Align.Start, Wrap = true };
+        content.PackStart(new Label("Model apa pun bisa diketik manual. \"Muat daftar model\" membaca daftar live dari provider bila tersedia; bila gagal, isi manual.") { Halign = Align.Start, Wrap = true }, false, false, 4);
+        var catalogBox = new ComboBoxText();
+        content.PackStart(catalogBox, false, false, 4);
+        var msg = new Label("Kunci disimpan aman di perangkat (satu kunci per provider). Provider tidak dibundel — pakai kunci API sendiri.") { Halign = Align.Start, Wrap = true };
         content.PackStart(msg, false, false, 4);
+
+        AiProvider SelectedProvider() =>
+            AiProviders.All[Math.Max(0, providerBox.Active)];
+        void LoadDraftIntoBoxes(AiProvider p)
+        {
+            var d = DraftFor(p);
+            baseEntry.Text = d.Base;
+            keyEntry.Text = d.Key;
+            modelEntry.Text = d.Model;
+            baseEntry.Sensitive = p == AiProviders.Custom;
+            noteLabel.Text = p.Note + (p.FixedBaseUrl == null && p != AiProviders.Custom
+                ? " Endpoint: https://api.anthropic.com/v1 (Messages API)."
+                : p.FixedBaseUrl == null ? "" : " Endpoint tetap: " + p.FixedBaseUrl);
+            catalogBox.RemoveAll();
+            foreach (var m in p.Catalog) catalogBox.AppendText(m.Id + " — " + m.Name);
+            catalogBox.Sensitive = p.Catalog.Count > 0;
+        }
+        void StashCurrent()
+        {
+            var p = SelectedProvider();
+            drafts[p.DisplayName] = (baseEntry.Text.Trim(), keyEntry.Text.Trim(), modelEntry.Text.Trim());
+        }
+        // Bolak-balik provider: stash edit provider lama dulu (dari
+        // kotak yang sedang tampil), baru muat draf provider baru.
+        var lastProviderName = "";
+        providerBox.Changed += (_, _) =>
+        {
+            if (lastProviderName.Length > 0)
+            {
+                var prev = AiProviders.FromDisplayName(lastProviderName);
+                drafts[prev.DisplayName] = (baseEntry.Text.Trim(), keyEntry.Text.Trim(), modelEntry.Text.Trim());
+            }
+            lastProviderName = SelectedProvider().DisplayName;
+            LoadDraftIntoBoxes(SelectedProvider());
+        };
+        catalogBox.Changed += (_, _) =>
+        {
+            var text = catalogBox.ActiveText;
+            if (!string.IsNullOrEmpty(text)) modelEntry.Text = text.Split(" — ")[0];
+        };
+
+        providerBox.Active = Math.Max(0, AiProviders.All.ToList().FindIndex(p => p.DisplayName == (stored.AiProvider ?? "Custom")));
+        lastProviderName = SelectedProvider().DisplayName;
+        LoadDraftIntoBoxes(SelectedProvider());
+
         dialog.AddButton("Muat daftar model", ResponseType.Apply);
         dialog.AddButton("Batal", ResponseType.Cancel);
         dialog.AddButton("Simpan", ResponseType.Accept);
@@ -3561,7 +3918,13 @@ public sealed class MainWindow : Window
             var resp = (ResponseType)dialog.Run();
             if (resp == ResponseType.Apply)
             {
-                var tmp = new AiSettings { BaseUrl = baseEntry.Text.Trim(), ApiKey = keyEntry.Text.Trim(), Model = modelEntry.Text.Trim() };
+                StashCurrent();
+                var p = SelectedProvider();
+                var tmp = AiSettings.Load();
+                tmp.ProviderName = p.DisplayName;
+                tmp.BaseUrl = baseEntry.Text.Trim();
+                tmp.ApiKey = keyEntry.Text.Trim();
+                tmp.Model = modelEntry.Text.Trim();
                 using var client = new AiClient(tmp);
                 var models = client.ListModelsAsync().GetAwaiter().GetResult();
                 if (models.Count == 0)
@@ -3586,13 +3949,26 @@ public sealed class MainWindow : Window
             }
             if (resp == ResponseType.Accept)
             {
-                _aiSettings = new AiSettings
+                StashCurrent();
+                var selected = SelectedProvider();
+                var s = MjrSettings.Load();
+                foreach (var (name, draft) in drafts)
                 {
-                    BaseUrl = baseEntry.Text.Trim(),
-                    ApiKey = keyEntry.Text.Trim(),
-                    Model = modelEntry.Text.Trim(),
-                };
-                _aiSettings.Save();
+                    var p = AiProviders.FromDisplayName(name);
+                    if (p == AiProviders.Custom)
+                    {
+                        s.AiBaseUrl = draft.Base;
+                        s.AiModel = draft.Model;
+                    }
+                    else
+                    {
+                        s.AiModelsByProvider[p.DisplayName] = draft.Model;
+                    }
+                    AiSettings.SaveKeyFor(p, draft.Key);
+                }
+                s.AiProvider = selected.DisplayName;
+                s.Save();
+                _aiSettings = AiSettings.Load();
                 _statusLabel.Text = "Pengaturan AI disimpan.";
             }
             break;

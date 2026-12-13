@@ -48,6 +48,15 @@ public sealed class CefBrowserView : DrawingArea
     /// <summary>Pesan share Terabox (MjrShare): JSON info share.</summary>
     public event Action<string>? ShareRequested;
 
+    /// <summary>Pesan baca meter dari halaman (MjrMeterOCR, tahap E1): JSON payload auto-normal.js.</summary>
+    public event Action<string>? MeterMessage;
+
+    /// <summary>Error muat frame utama (F2): info sheet error per tab.</summary>
+    public event Action<LoadErrorInfo>? LoadErrorOccurred;
+
+    /// <summary>Frame utama selesai dimuat dengan status HTTP error: (status, url).</summary>
+    public event Action<int, string>? HttpStatusFinished;
+
     /// <summary>Perubahan URL / status loading halaman utama.</summary>
     public event Action<string>? AddressChanged;
     public event Action<bool, bool, bool>? LoadingChanged;
@@ -105,6 +114,15 @@ public sealed class CefBrowserView : DrawingArea
     {
         if (string.IsNullOrWhiteSpace(url)) return;
         if (!url.StartsWith("http://") && !url.StartsWith("https://")) url = "https://" + url;
+        // Ronde 2 F6a: entri navigasi Linux juga lewat HTTPS-Only
+        // (pengecualian LAN/lokal berlaku; default mati).
+        try
+        {
+            var s = MjrSettings.Load();
+            url = HttpsOnlyPolicy.UpgradeUrl(url, s.HttpsOnlyEnabled,
+                new HashSet<string>(s.HttpsOnlyExceptions)) ?? url;
+        }
+        catch { }
         _browser?.GetMainFrame().LoadUrl(url);
     }
 
@@ -140,7 +158,10 @@ public sealed class CefBrowserView : DrawingArea
     public void StopFinding() => _browser?.GetHost().StopFinding(true);
 
     /// <summary>Terapkan pengaturan situs untuk tab ini (v0.6.0, port iOS):
-    /// UA override + gambar + JS lewat preferensi request context CEF.</summary>
+    /// UA override + gambar + JS lewat preferensi request context CEF.
+    /// Ronde 2 F6c: mode Desktop di CEF tetap UA saja — tidak ada
+    /// preferensi viewport CEF; jendela desktop memang sudah lebar,
+    /// tidak seperti WebView Android yang perlu viewport lebar.</summary>
     public void ApplySiteSettings(SiteSetting setting, string defaultUa, string mobileUa, string desktopUa)
     {
         try
@@ -225,7 +246,8 @@ public sealed class CefBrowserView : DrawingArea
         us.Load();
         return BrowserScripts.BuildInjectionScript(
             enabledBuiltins: us.EnabledBuiltinIds(settings),
-            customScripts: us.EnabledCustomSources());
+            customScripts: us.EnabledCustomSources(),
+            trackingProtectionStrict: settings.TrackingProtectionStrict);
     }
 
     /// <summary>Bangun ulang skrip injeksi (sesudah saklar userscript /
@@ -319,8 +341,15 @@ public sealed class CefBrowserView : DrawingArea
             case "MjrDevTools":
                 DevToolsMessage?.Invoke(payload);
                 break;
+            case "MjrMeterOCR":
+                MeterMessage?.Invoke(payload);
+                break;
         }
     }
+
+    internal void NotifyLoadError(LoadErrorInfo info) => LoadErrorOccurred?.Invoke(info);
+
+    internal void NotifyHttpStatus(int status, string url) => HttpStatusFinished?.Invoke(status, url);
 
     private void OnDrawn(object sender, DrawnArgs e)
     {
@@ -503,7 +532,7 @@ public sealed class CefBrowserView : DrawingArea
 }
 
 /// <summary>CefApp aplikasi: render process handler mendaftarkan objek
-/// MjrLog/MjrMedia/MjrShare di tiap konteks V8 baru.</summary>
+/// MjrLog/MjrMedia/MjrShare/MjrDevTools/MjrMeterOCR di tiap konteks V8 baru.</summary>
 public sealed class MjrApp : CefApp
 {
     private readonly MjrRenderProcessHandler _renderHandler = new();
@@ -723,6 +752,7 @@ public sealed class MjrLoadHandler : CefLoadHandler
     {
         if (!frame.IsMain) return;
         MjrDebug.Log($"load end: {frame.Url} status={httpStatusCode}");
+        if (httpStatusCode >= 400) _view.NotifyHttpStatus(httpStatusCode, frame.Url);
         _view.InjectScripts(frame);
         _view.NotifyAddress(frame.Url);
     }
@@ -731,6 +761,9 @@ public sealed class MjrLoadHandler : CefLoadHandler
     {
         if (!frame.IsMain) return;
         MjrDebug.Log($"load error: {failedUrl} code={errorCode} {errorText}");
+        var code = (int)errorCode;
+        if (LoadErrorInfo.ShouldShowNetworkError(code))
+            _view.NotifyLoadError(LoadErrorInfo.ForNetworkError(code, failedUrl));
     }
 
     protected override void OnLoadingStateChange(CefBrowser browser, bool isLoading, bool canGoBack, bool canGoForward) =>
