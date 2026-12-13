@@ -463,9 +463,9 @@ public sealed class CaptureRules
                     var list = new List<string>();
                     foreach (var item in value.EnumerateArray())
                     {
-                        if (item.ValueKind == JsonValueKind.String && item.GetString() is { } text)
+                        if (item.ValueKind == JsonValueKind.String && item.GetString() is { } itemText)
                         {
-                            list.Add(text);
+                            list.Add(itemText);
                         }
                     }
 
