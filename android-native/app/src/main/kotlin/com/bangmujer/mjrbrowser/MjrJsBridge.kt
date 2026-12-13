@@ -22,6 +22,19 @@ class MjrChannel(private val onMessage: (String) -> Unit) {
     }
 }
 
+/**
+ * Channel baca meter (Batch E, Tahap E1): pola yang sama persis dengan
+ * MjrChannel — satu objek + satu method postMessage. HANYA dipakai
+ * untuk window.MjrMeterOCR di halaman inspeksi (lihat MeterOcrFlow);
+ * channel lain di atas tidak berubah.
+ */
+class MjrMeterChannel(private val onMessage: (String) -> Unit) {
+    @JavascriptInterface
+    fun postMessage(message: String) {
+        onMessage(message)
+    }
+}
+
 object MjrJsBridge {
     // Urutan injeksi = urutan di Mjr.Core BrowserScripts (lift dulu).
     private val SCRIPT_FILES = listOf(
@@ -52,6 +65,26 @@ object MjrJsBridge {
         webView.addJavascriptInterface(MjrChannel(onMedia), "MjrMedia")
         webView.addJavascriptInterface(MjrChannel(onShare), "MjrShare")
         webView.addJavascriptInterface(MjrChannel(onDevTools), "MjrDevTools")
+    }
+
+    /**
+     * Pasang bridge baca meter (Batch E, Tahap E1). TIDAK dipanggil
+     * dari [attach] — hanya dari MeterOcrFlow.syncBridgeForUrl, yang
+     * memasangnya khusus di halaman inspeksi dan melepasnya di
+     * halaman lain, supaya window.MjrMeterOCR tidak muncul di situs
+     * lain. Fungsi attach() lama tidak berubah.
+     */
+    fun attachMeter(webView: WebView, onMessage: (String) -> Unit) {
+        webView.addJavascriptInterface(MjrMeterChannel(onMessage), "MjrMeterOCR")
+    }
+
+    /** Lepas bridge baca meter (halaman bukan inspeksi). */
+    fun detachMeter(webView: WebView) {
+        try {
+            webView.removeJavascriptInterface("MjrMeterOCR")
+        } catch (_: Exception) {
+            // WebView lama / sudah dilepas — bukan kegagalan alur.
+        }
     }
 
     /** Satu skrip injeksi untuk tiap halaman selesai dimuat.

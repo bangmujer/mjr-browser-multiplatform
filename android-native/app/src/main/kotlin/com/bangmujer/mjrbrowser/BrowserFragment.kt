@@ -36,12 +36,19 @@ import java.util.concurrent.TimeUnit
  * awal tidak dicatat saat ditutup, tab terakhir yang ditutup dibuka ulang
  * dari pengalih tab (tombol jumlah tab di toolbar). Daftar tab hanya
  * di memori (tidak persisten antar proses — beda dengan iOS).
+ * Batch C: tab biasa (bukan incognito/halaman awal) dipersistensi
+ * sebagai id/judul/URL/grup/waktu-terakhir-dipakai di TabStore dan
+ * dipulihkan saat launch dengan muat ulang segar (tanpa bundle WebView
+ * di disk); tab incognito tetap tidak pernah ditulis ke disk.
  */
 class BrowserFragment : Fragment() {
 
     private var _binding: FragmentBrowserBinding? = null
     private val binding get() = _binding!!
     private var lastMediaJson: String? = null
+    // Batch E Tahap E1: alur baca meter (bridge + konfirmasi). Null
+    // sampai dibuat di onCreateView; tidak mengubah tab/tab lain.
+    private var meterOcrFlow: MeterOcrFlow? = null
 
     private class BrowserTab(
         val id: String,
@@ -53,7 +60,16 @@ class BrowserFragment : Fragment() {
         /** Grup tab (v0.6.0): id grup, atau null = tanpa grup. */
         var groupId: String? = null,
         /** Tab halaman awal (v0.7.0, port iOS showsStartPage): belum ada URL. */
-        var isStartPage: Boolean = false
+        var isStartPage: Boolean = false,
+        /** Terakhir dipakai (Batch C, port iOS lastUsedAt): batas tab tidak aktif 21 hari. */
+        var lastUsedAt: Long = System.currentTimeMillis()
+    )
+
+    /** Satu aksi di grid menu berpaging (Batch C, port iOS 1.2.68). */
+    private data class BrowserMenuItem(
+        val icon: String,
+        val label: String,
+        val action: () -> Unit
     )
 
     private val tabs = mutableListOf<BrowserTab>()
@@ -122,6 +138,19 @@ class BrowserFragment : Fragment() {
                 DevToolsStore.recordFromJson(activeTabId(), json)
             }
         )
+        // Batch E Tahap E1: bridge baca meter — dipasang/dilepas per
+        // halaman oleh syncBridgeForUrl (hanya host inspeksi). Isi
+        // form HANYA lewat __mjrMeterFill setelah konfirmasi, batal
+        // lewat __mjrMeterDone; AVG tidak pernah dikirim ke form.
+        meterOcrFlow = MeterOcrFlow(
+            requireContext(),
+            onFill = { req, values ->
+                evalPageJsAsync(MeterFillScript.buildFillScript(req, values))
+            },
+            onDone = { req ->
+                evalPageJsAsync(MeterFillScript.buildDoneScript(req))
+            }
+        )
         val userscripts = UserscriptManager(requireContext())
         userscripts.load()
         val injectionScript = MjrJsBridge.buildInjectionScript(
@@ -139,6 +168,9 @@ class BrowserFragment : Fragment() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 ForensicStore.setHost(url)
+                // Batch E: lepas bridge meter saat meninggalkan halaman
+                // inspeksi, supaya tidak menempel di halaman lain.
+                meterOcrFlow?.syncBridgeForUrl(view, url)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -148,7 +180,10 @@ class BrowserFragment : Fragment() {
                     it.url = url
                     it.title = view.title ?: it.title
                     it.isStartPage = false
+                    // Batch C: halaman yang selesai dimuat = baru dipakai.
+                    it.lastUsedAt = System.currentTimeMillis()
                 }
+                persistTabs()
                 showStartPage(false)
                 // v0.8.2: hard reload selesai → kembalikan mode cache normal
                 // (incognito tetap tanpa cache) + hentikan indikator tarik refresh.
@@ -171,6 +206,10 @@ class BrowserFragment : Fragment() {
                 }
                 // v0.7.0 Batch D: push aturan intercept ke halaman.
                 evalPageJsAsync(interceptRules.buildPushScript())
+                // Batch E: pasang bridge meter SEBELUM injeksi skrip,
+                // supaya auto-normal.js melihat window.MjrMeterOCR di
+                // halaman inspeksi (di halaman lain bridge dilepas).
+                meterOcrFlow?.syncBridgeForUrl(view, url)
                 // Konteks JS dibuat ulang tiap navigasi — injeksikan lagi.
                 // Skrip menjaga diri dengan flag window.__mjr* per halaman.
                 try {
@@ -204,6 +243,7 @@ class BrowserFragment : Fragment() {
         binding.siteSettingsButton.setOnClickListener { showSiteSettings() }
         binding.findButton.setOnClickListener { showFindBar() }
         binding.tabsButton.setOnClickListener { showTabSwitcher() }
+        binding.menuButton.setOnClickListener { showPagedMenu() }
         binding.findNextButton.setOnClickListener { findNext() }
         binding.findPrevButton.setOnClickListener { findPrev() }
         binding.findCloseButton.setOnClickListener { hideFindBar() }
@@ -238,13 +278,18 @@ class BrowserFragment : Fragment() {
             swipe.setOnRefreshListener { webView.reload() }
         }
         setupEdgeSwipe()
+        setupPillSwipe()
         setupBackPressed()
         binding.addressBar.setOnEditorActionListener { _, _, _ -> navigate(); true }
         if (savedInstanceState == null) {
-            val tab = BrowserTab(UUID.randomUUID().toString(), "Tab baru", "", null, isStartPage = true)
-            tabs.add(tab)
-            activeTab = tab
-            showStartPage(true)
+            // Batch C: pulihkan tab tersimpan (bukan incognito) bila ada;
+            // tanpa file tersimpan, perilaku lama: satu tab halaman awal.
+            if (!restorePersistedTabs()) {
+                val tab = BrowserTab(UUID.randomUUID().toString(), "Tab baru", "", null, isStartPage = true)
+                tabs.add(tab)
+                activeTab = tab
+                showStartPage(true)
+            }
         }
         refreshTabsButton()
         return binding.root
@@ -441,10 +486,70 @@ class BrowserFragment : Fragment() {
         lastMediaJson = null
     }
 
+    // --- Persistensi tab + tab tidak aktif (Batch C, port iOS saveTabs/inactiveTabs) ---
+
+    /**
+     * Simpan tab biasa ke disk (TabStore). Tab incognito dan tab halaman
+     * awal dibuang oleh TabStore.serialize — tidak pernah tertulis.
+     * Dipanggil setelah perubahan tab; gagal tulis tidak mengganggu tab
+     * yang sedang berjalan (tetap di memori).
+     */
+    private fun persistTabs() {
+        if (!isAdded) return
+        try {
+            val records = tabs.map {
+                SavedTabRecord(it.id, it.title, it.url, it.groupId, it.lastUsedAt, it.isIncognito)
+            }
+            TabStore.save(requireContext(), records, activeTab?.id)
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Pulihkan tab tersimpan saat launch. Mengembalikan true bila ada
+     * tab yang dipulihkan (tab aktif dimuat segar dari URL-nya — bundle
+     * WebView tidak disimpan di disk, sama seperti iOS reload segar).
+     * False = tidak ada file/isi: pemanggil memakai jalur tab awal lama.
+     */
+    private fun restorePersistedTabs(): Boolean {
+        val session = try {
+            TabStore.load(requireContext())
+        } catch (_: Exception) {
+            return false
+        }
+        if (session.tabs.isEmpty()) return false
+        for (r in session.tabs) {
+            tabs.add(
+                BrowserTab(r.id, r.title, r.url, null, isIncognito = false, groupId = r.groupId,
+                    isStartPage = false, lastUsedAt = r.lastUsedAt)
+            )
+        }
+        val restored = tabs.firstOrNull { it.id == session.activeTabId } ?: tabs.first()
+        activeTab = restored
+        restored.lastUsedAt = System.currentTimeMillis()
+        showStartPage(false)
+        binding.webView.loadUrl(restored.url)
+        binding.addressBar.setText(restored.url)
+        return true
+    }
+
+    /** Tab tidak aktif: bukan tab aktif dan tidak dipakai 21+ hari (port iOS inactiveTabs). */
+    private fun isInactiveTab(tab: BrowserTab): Boolean =
+        TabStore.isInactive(tab.lastUsedAt, tab == activeTab)
+
+    private fun inactiveTabs(): List<BrowserTab> = tabs.filter { isInactiveTab(it) }
+
+    /** Buang state WebView tab tidak aktif (data tab tetap, muat ulang segar saat dibuka lagi). */
+    private fun dropInactiveTabStates() {
+        for (tab in inactiveTabs()) tab.state = null
+    }
+
     private fun switchTab(tab: BrowserTab) {
         if (tab == activeTab) return
         saveActiveTabState()
         activeTab = tab
+        // Batch C: pindah ke tab = tab itu baru dipakai; simpan sesudah pindah.
+        tab.lastUsedAt = System.currentTimeMillis()
         val webView = binding.webView
         // v0.6.0: incognito = tanpa cache; keluar dari incognito = bersihkan cache.
         webView.settings.cacheMode = if (tab.isIncognito) {
@@ -466,6 +571,7 @@ class BrowserFragment : Fragment() {
         binding.addressBar.hint = if (tab.isIncognito) "Incognito — tanpa cache" else "Cari atau ketik URL"
         applySiteSettingsFor(tab.url)
         refreshTabsButton()
+        persistTabs()
     }
 
     /** Tab baru; tanpa URL = tab halaman awal (v0.7.0, port iOS showsStartPage). */
@@ -489,6 +595,7 @@ class BrowserFragment : Fragment() {
         }
         binding.addressBar.hint = if (incognito) "Incognito — tanpa cache" else "Cari atau ketik URL"
         refreshTabsButton()
+        persistTabs()
     }
 
     private fun closeTab(tab: BrowserTab) {
@@ -508,12 +615,14 @@ class BrowserFragment : Fragment() {
             showStartPage(true)
             binding.addressBar.setText("")
             refreshTabsButton()
+            persistTabs()
             return
         }
         val idx = tabs.indexOf(tab)
         val wasActive = tab == activeTab
         tabs.remove(tab)
         if (wasActive) switchTab(tabs[maxOf(0, idx - 1)]) else refreshTabsButton()
+        persistTabs()
     }
 
     /** Tampilkan/sembunyikan panel halaman awal (v0.7.0). */
@@ -661,6 +770,65 @@ class BrowserFragment : Fragment() {
         }
     }
 
+    /**
+     * Geser pill alamat untuk pindah tab (Batch C, parity iOS pill swipe):
+     * geser kiri = tab berikutnya, geser kanan = tab sebelumnya.
+     * Listener TIDAK PERNAH mengonsumsi sentuhan (selalu false) supaya
+     * ketik, kursor, dan seleksi teks di address bar tetap jalan seperti
+     * semula; geser hanya dibaca saat address bar TIDAK fokus dan tidak
+     * ada seleksi aktif. Geser tepi WebView (setupEdgeSwipe) tidak
+     * tersentuh — itu listener terpisah di WebView, bukan di pill.
+     * Saklar: Tools → Pengaturan → "Geser pill alamat untuk pindah tab"
+     * (default nyala, pola gesturesEnabled).
+     */
+    private fun setupPillSwipe() {
+        val addressBar = binding.addressBar
+        val density = resources.displayMetrics.density
+        val minDxPx = 100f * density
+        var downX = 0f
+        var downY = 0f
+        addressBar.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                }
+                MotionEvent.ACTION_UP -> {
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    val editing = addressBar.hasFocus() ||
+                        addressBar.selectionStart != addressBar.selectionEnd
+                    if (!editing && tabs.size > 1 &&
+                        MjrSettings(requireContext()).pillSwipeEnabled &&
+                        kotlin.math.abs(dx) > minDxPx &&
+                        kotlin.math.abs(dx) > kotlin.math.abs(dy) * 2f
+                    ) {
+                        if (dx < 0) switchTabRelative(1) else switchTabRelative(-1)
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    downX = 0f
+                    downY = 0f
+                }
+            }
+            // Selalu false: EditText tetap menerima sentuhan seperti biasa.
+            false
+        }
+    }
+
+    /** Salin URL halaman aktif ke clipboard (aksi menu Batch C). */
+    private fun copyCurrentUrl() {
+        val url = activeTab?.url?.takeIf { it.isNotBlank() } ?: currentUrl
+        if (url.isBlank()) {
+            Toast.makeText(requireContext(), "Belum ada URL untuk disalin.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE)
+            as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("URL", url))
+        Toast.makeText(requireContext(), "URL disalin.", Toast.LENGTH_SHORT).show()
+    }
+
     /** Tombol kembali sistem = mundur di WebView (standar browser Android). */
     private fun setupBackPressed() {
         val callback = object : OnBackPressedCallback(false) {
@@ -705,6 +873,25 @@ class BrowserFragment : Fragment() {
             setPadding(48, 24, 48, 24)
         }
         var dialog: AlertDialog? = null
+        // Batch C: state WebView tab tidak aktif dibuang saat pengalih dibuka
+        // (datanya tetap; dibuka lagi = muat ulang segar dari URL).
+        dropInactiveTabStates()
+        // Batch C: filter cari tab — baris disembunyikan, bukan dibangun ulang.
+        val tabRows = mutableListOf<Pair<View, String>>()
+        box.addView(android.widget.EditText(ctx).apply {
+            hint = "Cari tab…"
+            setSingleLine(true)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(editable: android.text.Editable?) {
+                    val q = editable?.toString()?.trim()?.lowercase() ?: ""
+                    for ((row, haystack) in tabRows) {
+                        row.visibility = if (q.isEmpty() || haystack.contains(q)) View.VISIBLE else View.GONE
+                    }
+                }
+            })
+        })
         fun sectionTitle(text: String) {
             box.addView(TextView(ctx).apply {
                 this.text = text
@@ -719,6 +906,9 @@ class BrowserFragment : Fragment() {
                 setBackgroundResource(android.R.drawable.list_selector_background)
                 setPadding(16, 12, 16, 12)
             }
+            // Batch C: favicon (pola faviconView yang sudah ada) + baris "terakhir dibuka"
+            // untuk tab tidak aktif — tanpa snapshot WebView (tidak ada di kode ini).
+            row.addView(faviconView(StartPageData.hostOf(tab.url), 28))
             val mid = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -737,6 +927,19 @@ class BrowserFragment : Fragment() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
             row.addView(mid)
+            if (isInactiveTab(tab)) {
+                mid.addView(TextView(ctx).apply {
+                    text = "Terakhir dibuka ${TabStore.daysAgo(tab.lastUsedAt)} hari lalu"
+                    textSize = 13f
+                    setTextColor(0xFF888888.toInt())
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                row.addView(Button(ctx).apply {
+                    text = "Buka lagi"
+                    setOnClickListener { dialog?.dismiss(); switchTab(tab) }
+                })
+            }
             row.addView(Button(ctx).apply {
                 text = "×"
                 setOnClickListener { dialog?.dismiss(); closeTab(tab) }
@@ -744,18 +947,41 @@ class BrowserFragment : Fragment() {
             row.setOnClickListener { dialog?.dismiss(); switchTab(tab) }
             row.setOnLongClickListener { showMoveToGroupDialog(tab); true }
             box.addView(row)
+            tabRows.add(row to (tab.title + " " + tab.url).lowercase())
         }
         // v0.6.0: tab dikelompokkan per grup (tanpa grup dulu, lalu tiap grup).
+        // Batch C: tab tidak aktif dikeluarkan dari seksi aktif — mereka
+        // punya seksi sendiri di bawah (port iOS InactiveTabsView).
         val groups = loadTabGroups()
-        val ungrouped = tabs.filter { it.groupId == null }
-        val grouped = tabs.filter { it.groupId != null }
-        sectionTitle("Tab terbuka (${tabs.size})")
+        val ungrouped = tabs.filter { it.groupId == null && !isInactiveTab(it) }
+        val grouped = tabs.filter { it.groupId != null && !isInactiveTab(it) }
+        sectionTitle("Tab terbuka (${tabs.size - inactiveTabs().size})")
         for (tab in ungrouped) tabRow(tab)
         for (g in groups) {
             val members = grouped.filter { it.groupId == g.id }
             if (members.isEmpty()) continue
             sectionTitle("● ${g.name} (${members.size})")
             for (tab in members) tabRow(tab)
+        }
+        // Batch C: seksi tab tidak aktif (21+ hari) + tutup semua.
+        val inactive = inactiveTabs()
+        if (inactive.isNotEmpty()) {
+            sectionTitle("Tab tidak aktif (${inactive.size})")
+            box.addView(TextView(ctx).apply {
+                text = "Tab yang tidak digunakan selama 21 hari dikumpulkan di sini. Buka lagi untuk mengaktifkannya, atau tutup semuanya untuk bersih-bersih."
+                textSize = 13f
+                setTextColor(0xFF888888.toInt())
+                setPadding(0, 0, 0, 8)
+            })
+            for (tab in inactive) tabRow(tab)
+            box.addView(Button(ctx).apply {
+                text = "Tutup semua tab tidak aktif (${inactive.size})"
+                setOnClickListener {
+                    dialog?.dismiss()
+                    for (tab in inactive.toList()) closeTab(tab)
+                    persistTabs()
+                }
+            })
         }
         box.addView(Button(ctx).apply {
             text = "+ Tab baru"
@@ -783,7 +1009,135 @@ class BrowserFragment : Fragment() {
                 setOnClickListener { dialog?.dismiss(); reopenClosedTab() }
             })
         }
-        dialog = AlertDialog.Builder(ctx).setView(box).create()
+        // Batch C: bungkus ScrollView supaya daftar panjang bisa digulir
+        // (sebelumnya isi dialog bisa terpotong di bawah layar).
+        val scroll = android.widget.ScrollView(ctx).apply { addView(box) }
+        dialog = AlertDialog.Builder(ctx).setView(scroll).create()
+        dialog.show()
+    }
+
+    // --- Menu berpaging (Batch C, port pola iOS v1.2.68) ---
+    //
+    // Android TIDAK punya menu overflow sebelumnya: aksi browser hidup
+    // sebagai tombol-tombol toolbar satu per satu. Menu ini DITAMBAHKAN
+    // lewat tombol "⋯" baru — semua tombol toolbar lama tetap ada dan
+    // tetap jalan; menu hanya jalan pintas kedua ke aksi yang sama.
+    // Grid 5 kolom x 4 baris (20/halaman), titik halaman, halaman
+    // terakhir meminjam dari sebelumnya (MenuPager). Pindah halaman
+    // lewat tombol ‹ › (tanpa geser di dalam dialog, supaya ketukan
+    // tile tidak tertukar dengan geser halaman).
+
+    /** Daftar aksi menu — SEMUA aksi toolbar + aksi tab/grup yang sudah ada. */
+    private fun buildBrowserMenuItems(): List<BrowserMenuItem> {
+        val items = mutableListOf(
+            BrowserMenuItem("☆", "Favorit") { addBookmark() },
+            BrowserMenuItem("📚", "Daftar bacaan") { showReadingListDialog() },
+            BrowserMenuItem("🖨", "Cetak") { printPage() },
+            BrowserMenuItem("⬇", "Unduh media") { downloadLastMedia() },
+            BrowserMenuItem("🔑", "Isi kata sandi") { autofillForCurrentHost() },
+            BrowserMenuItem("🔍", "Forensik") { (requireActivity() as MainActivity).showForensics() },
+            BrowserMenuItem("📖", "Mode baca") { showReaderMode() },
+            BrowserMenuItem("🌐", "Terjemah") { translatePage() },
+            BrowserMenuItem("⚙", "Pengaturan situs") { showSiteSettings() },
+            BrowserMenuItem("🔎", "Cari di halaman") { showFindBar() },
+            BrowserMenuItem("＋", "Tab baru") { newTab() },
+            BrowserMenuItem("◉", "Tab incognito") { newTab(incognito = true) },
+            BrowserMenuItem("📁", "Grup baru…") { showNewGroupDialog() },
+            BrowserMenuItem("↻", "Muat ulang") { binding.webView.reload() },
+            BrowserMenuItem("⟳", "Hard reload") { hardReload() },
+            BrowserMenuItem("↩", "Riwayat mundur") { showBackHistory() },
+            BrowserMenuItem("↪", "Buka tab ditutup") { reopenClosedTab() },
+            BrowserMenuItem("⧉", "Salin URL") { copyCurrentUrl() },
+            BrowserMenuItem("←", "Kembali") { if (binding.webView.canGoBack()) binding.webView.goBack() },
+            BrowserMenuItem("→", "Maju") { if (binding.webView.canGoForward()) binding.webView.goForward() },
+            BrowserMenuItem("⬇", "Ke Unduhan") { (requireActivity() as MainActivity).navigateToDownloads() },
+            BrowserMenuItem("🛠", "Ke Tools") { (requireActivity() as MainActivity).navigateToTools() }
+        )
+        if (loadTabGroups().isNotEmpty()) {
+            items.add(13, BrowserMenuItem("🗂", "Kelola grup…") { showManageGroupsDialog() })
+        }
+        return items
+    }
+
+    /** Dialog menu grid berpaging. */
+    private fun showPagedMenu() {
+        val ctx = requireContext()
+        val pages = MenuPager.pages(buildBrowserMenuItems())
+        if (pages.isEmpty()) return
+        var page = 0
+        var dialog: AlertDialog? = null
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 24, 24, 24)
+        }
+        val grid = android.widget.GridLayout(ctx).apply {
+            columnCount = MenuPager.COLUMNS
+            // Lebar penuh dialog: tile berbobot (width 0 + 1f) butuh ruang
+            // berlebih untuk dibagi; WRAP_CONTENT akan menyusutkan kolom.
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val dots = TextView(ctx).apply {
+            gravity = android.view.Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val prevBtn = Button(ctx).apply { text = "‹" }
+        val nextBtn = Button(ctx).apply { text = "›" }
+        fun render() {
+            grid.removeAllViews()
+            grid.rowCount = MenuPager.ROWS
+            for (item in pages[page]) {
+                val tile = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    isClickable = true
+                    setBackgroundResource(android.R.drawable.list_selector_background)
+                    setPadding(8, 16, 8, 16)
+                    layoutParams = android.widget.GridLayout.LayoutParams().apply {
+                        width = 0
+                        columnSpec = android.widget.GridLayout.spec(
+                            android.widget.GridLayout.UNDEFINED, 1f
+                        )
+                    }
+                }
+                tile.addView(TextView(ctx).apply {
+                    text = item.icon
+                    textSize = 22f
+                    gravity = android.view.Gravity.CENTER
+                })
+                tile.addView(TextView(ctx).apply {
+                    text = item.label
+                    textSize = 12f
+                    gravity = android.view.Gravity.CENTER
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                tile.setOnClickListener { dialog?.dismiss(); item.action() }
+                grid.addView(tile)
+            }
+            dots.text = MenuPager.dots(page, pages.size)
+            prevBtn.isEnabled = page > 0
+            nextBtn.isEnabled = page < pages.size - 1
+        }
+        prevBtn.setOnClickListener { if (page > 0) { page--; render() } }
+        nextBtn.setOnClickListener { if (page < pages.size - 1) { page++; render() } }
+        render()
+        box.addView(grid)
+        val navRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 16, 0, 0)
+        }
+        navRow.addView(prevBtn)
+        navRow.addView(dots)
+        navRow.addView(nextBtn)
+        box.addView(navRow)
+        dialog = AlertDialog.Builder(ctx)
+            .setTitle("Menu")
+            .setView(box)
+            .setNegativeButton("Tutup", null)
+            .create()
         dialog.show()
     }
 
@@ -824,6 +1178,7 @@ class BrowserFragment : Fragment() {
             .setTitle("Pindah tab ke grup")
             .setItems(names.toTypedArray()) { _, which ->
                 tab.groupId = if (which == 0) null else groups[which - 1].id
+                persistTabs()
             }
             .show()
     }
@@ -858,6 +1213,7 @@ class BrowserFragment : Fragment() {
                 val removed = groups.removeAt(which)
                 saveTabGroups(groups)
                 for (t in tabs) if (t.groupId == removed.id) t.groupId = null
+                persistTabs()
             }
             .setNegativeButton("Tutup", null)
             .show()
@@ -1188,6 +1544,15 @@ class BrowserFragment : Fragment() {
         activeTab?.let { it.isStartPage = false; it.url = u }
         showStartPage(false)
         _binding?.webView?.loadUrl(u)
+    }
+
+    /**
+     * Muat ulang tab aktif (Batch B: dipanggil setelah proxy WebView
+     * berubah, karena override proxy hanya berlaku untuk koneksi yang
+     * dibuka setelah perubahan diterapkan).
+     */
+    fun reloadActiveTab() {
+        _binding?.webView?.reload()
     }
 
     /** Evaluasi JS dengan nilai balik (WebView evaluateJavascript).

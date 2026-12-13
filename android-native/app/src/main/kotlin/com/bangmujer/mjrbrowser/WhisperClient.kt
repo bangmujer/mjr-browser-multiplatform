@@ -28,7 +28,13 @@ class WhisperClient(private val context: Context) {
         return try {
             val boundary = "----mjr${UUID.randomUUID()}"
             val url = URL(settings.aiBaseUrl.trimEnd('/') + "/audio/transcriptions")
-            val conn = url.openConnection() as HttpURLConnection
+            // Proxy dari pengaturan (Batch B): null = langsung seperti
+            // sebelumnya; non-null = lewat proxy, tanpa fallback diam-diam.
+            val javaProxy = MjrProxy.resolve(
+                settings.proxyEnabled, settings.proxyHost, settings.proxyPort, settings.proxyType
+            )
+            val conn = (if (javaProxy != null) url.openConnection(javaProxy)
+                else url.openConnection()) as HttpURLConnection
             conn.requestMethod = "POST"
             conn.setRequestProperty("Authorization", "Bearer $key")
             conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")

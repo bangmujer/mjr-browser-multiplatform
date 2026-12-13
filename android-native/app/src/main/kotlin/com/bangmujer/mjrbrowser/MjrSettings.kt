@@ -173,6 +173,11 @@ class MjrSettings(context: Context) {
         get() = prefs.getBoolean("gestures_enabled", true)
         set(v) = prefs.edit().putBoolean("gestures_enabled", v).apply()
 
+    /** Geser pill alamat untuk pindah tab (Batch C, parity iOS; default nyala). */
+    var pillSwipeEnabled: Boolean
+        get() = prefs.getBoolean("pill_swipe_enabled", true)
+        set(v) = prefs.edit().putBoolean("pill_swipe_enabled", v).apply()
+
     var searchEngine: String
         get() = prefs.getString("search_engine", "Google") ?: "Google"
         set(v) = prefs.edit().putString("search_engine", v).apply()
@@ -193,11 +198,13 @@ class MjrSettings(context: Context) {
         set(v) = prefs.edit().putString("start_page_sections", v).apply()
 
     /**
-     * Proxy + DNS kustom (v0.7.0 Batch C, port iOS Models.swift).
-     * WebView Android TIDAK bisa memakai proxy per aplikasi — pengaturan
-     * ini tersimpan untuk dokumentasi + dipakai klien HTTP internal
-     * (mis. ApiTester) bila diaktifkan; proxy browsing pakai proxy
-     * sistem di Pengaturan WiFi. DNS kustom hanya tersimpan.
+     * Proxy + DNS kustom (v0.7.0 Batch C, port iOS Models.swift;
+     * Batch B v0.8.4-batch-B: WebView kini memakai proxy ini lewat
+     * ProxyController androidx.webkit bila WebView perangkat mendukung
+     * PROXY_OVERRIDE — HTTP maupun SOCKS5; bila tidak didukung, browsing
+     * tetap langsung dan itu dilaporkan di dialog Tools).
+     * Dipakai juga klien HTTP internal (ApiTester, unduhan, AI,
+     * Whisper) bila diaktifkan. DNS kustom hanya tersimpan.
      */
     var proxyEnabled: Boolean
         get() = prefs.getBoolean("proxy_enabled", false)
@@ -253,6 +260,7 @@ class MjrSettings(context: Context) {
         o.put("siteSettingsJson", siteSettingsJson)
         o.put("searchEngine", searchEngine)
         o.put("gesturesEnabled", gesturesEnabled)
+        o.put("pillSwipeEnabled", pillSwipeEnabled)
         o.put("siteZoomJson", siteZoomJson)
         o.put("bookmarksJson", bookmarksJson)
         o.put("startPageSectionsJson", startPageSectionsJson)
@@ -310,6 +318,7 @@ class MjrSettings(context: Context) {
         if (o.has("siteSettingsJson")) siteSettingsJson = o.optString("siteSettingsJson")
         if (o.has("searchEngine")) searchEngine = o.optString("searchEngine")
         if (o.has("gesturesEnabled")) gesturesEnabled = o.optBoolean("gesturesEnabled", true)
+        if (o.has("pillSwipeEnabled")) pillSwipeEnabled = o.optBoolean("pillSwipeEnabled", true)
         if (o.has("siteZoomJson")) siteZoomJson = o.optString("siteZoomJson")
         if (o.has("bookmarksJson")) bookmarksJson = o.optString("bookmarksJson")
         if (o.has("startPageSectionsJson")) startPageSectionsJson = o.optString("startPageSectionsJson")

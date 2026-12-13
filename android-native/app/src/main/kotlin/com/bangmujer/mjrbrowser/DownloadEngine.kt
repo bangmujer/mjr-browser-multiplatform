@@ -19,6 +19,22 @@ class DownloadEngine {
 
     var connections: Int = 32
 
+    /**
+     * Proxy untuk semua koneksi unduhan (Batch B). null = langsung seperti
+     * sebelumnya; non-null = SEMUA koneksi (probe + segmen) lewat proxy,
+     * tanpa fallback diam-diam — kegagalan proxy diteruskan sebagai error
+     * job seperti kegagalan jaringan lainnya. Diisi DownloadManager dari
+     * MjrSettings sebelum tiap job jalan.
+     */
+    var proxy: java.net.Proxy? = null
+
+    /** Buka koneksi lewat proxy bila disetel, langsung bila tidak. */
+    private fun openConnection(url: String): HttpURLConnection {
+        val p = proxy
+        val conn = if (p != null) URL(url).openConnection(p) else URL(url).openConnection()
+        return conn as HttpURLConnection
+    }
+
     companion object {
         const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -41,7 +57,7 @@ class DownloadEngine {
 
     /** Probe ala Dart probeUrl: GET 1-byte Range — total + dukungan Range. -1 = tidak diketahui. */
     fun probe(url: String): Pair<Long, Boolean> {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+        val conn = openConnection(url).apply {
             requestMethod = "GET"
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Range", "bytes=0-0")
@@ -151,7 +167,7 @@ class DownloadEngine {
     ) {
         // Coba sekali lagi bila segmen kosong (aturan Flutter: retry 1x).
         repeat(2) { attempt ->
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            val conn = openConnection(url).apply {
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", USER_AGENT)
                 // Range HANYA bila memang resume/chunk (start > 0 atau end ditentukan).

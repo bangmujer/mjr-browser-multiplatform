@@ -136,10 +136,17 @@ class ToolsFragment : Fragment() {
         }
         val saveParent = binding.saveSettingsButton.parent as android.view.ViewGroup
         saveParent.addView(gestureCheck, saveParent.indexOfChild(binding.saveSettingsButton))
+        // Batch C: saklar geser pill alamat untuk pindah tab (default nyala).
+        val pillSwipeCheck = android.widget.CheckBox(requireContext()).apply {
+            text = "Geser pill alamat untuk pindah tab"
+            isChecked = settings.pillSwipeEnabled
+        }
+        saveParent.addView(pillSwipeCheck, saveParent.indexOfChild(binding.saveSettingsButton))
         binding.saveSettingsButton.setOnClickListener {
             settings.teraboxNdus = binding.ndusInput.text.toString().trim().ifEmpty { null }
             settings.cobaltInstance = binding.cobaltInput.text.toString().trim().ifEmpty { "api.cobalt.tools" }
             settings.gesturesEnabled = gestureCheck.isChecked
+            settings.pillSwipeEnabled = pillSwipeCheck.isChecked
             for ((service, input) in debridInputs) {
                 settings.setDebridKey(service, input.text.toString().trim().ifEmpty { null })
             }
@@ -334,10 +341,13 @@ class ToolsFragment : Fragment() {
     }
 
     /**
-     * Proxy & DNS (Batch C, port iOS Models.swift): dialog pengaturan.
-     * WebView Android TIDAK bisa memakai proxy per aplikasi — proxy di
-     * sini dipakai klien HTTP internal (ApiTester); proxy browsing
-     * pakai proxy sistem di Pengaturan WiFi. DNS kustom hanya tersimpan.
+     * Proxy & DNS (Batch C, port iOS Models.swift; Batch B: WebView
+     * memakai proxy ini lewat ProxyController bila WebView perangkat
+     * mendukung PROXY_OVERRIDE — HTTP maupun SOCKS5; bila tidak
+     * didukung, browsing tetap langsung dan kegagalan dilaporkan
+     * lewat Toast, bukan disembunyikan). Proxy juga dipakai klien
+     * HTTP internal (ApiTester, unduhan, AI, Whisper). DNS kustom
+     * hanya tersimpan.
      */
     private fun showProxyDialog() {
         val ctx = requireContext()
@@ -351,7 +361,7 @@ class ToolsFragment : Fragment() {
             setText(text); this.hint = hint; layout.addView(this)
         }
         val enableCheck = android.widget.CheckBox(ctx).apply {
-            text = "Pakai proxy (klien HTTP internal)"
+            text = "Pakai proxy (WebView + klien HTTP internal)"
             isChecked = settings.proxyEnabled
             layout.addView(this)
         }
@@ -367,7 +377,7 @@ class ToolsFragment : Fragment() {
         }
         label("DNS kustom (pisah koma, mis. 1.1.1.1, 8.8.8.8)")
         val dnsEdit = edit(settings.customDns, "1.1.1.1, 8.8.8.8")
-        label("WebView tidak bisa memakai proxy per aplikasi — proxy browsing pakai proxy sistem di Pengaturan WiFi. DNS kustom hanya tersimpan di perangkat.")
+        label("Proxy HTTP/SOCKS5 dipakai WebView (bila WebView perangkat mendukung ProxyController) + klien HTTP internal. Kalau proxy tidak terjangkau, halaman/unduhan gagal dimuat — tidak ada bypass diam-diam. DNS kustom hanya tersimpan di perangkat.")
         android.app.AlertDialog.Builder(ctx)
             .setTitle("Proxy & DNS")
             .setView(layout)
@@ -385,6 +395,16 @@ class ToolsFragment : Fragment() {
                 ApiTesterSender.proxy = if (settings.proxyEnabled && settings.proxyHost.isNotBlank()) {
                     ApiProxy(settings.proxyHost, settings.proxyPort, settings.proxyType == "SOCKS5")
                 } else null
+                // Batch B: terapkan ke WebView, lalu muat ulang tab aktif
+                // (override baru hanya berlaku untuk koneksi berikutnya).
+                // Unduhan berikutnya membaca pengaturan segar sendiri.
+                WebViewProxy.apply(ctx) { applied, error ->
+                    if (!applied) {
+                        Toast.makeText(ctx, "Proxy WebView tidak diterapkan: $error Browsing tetap langsung.", Toast.LENGTH_LONG).show()
+                    } else {
+                        (activity as? MainActivity)?.browserFragment()?.reloadActiveTab()
+                    }
+                }
                 Toast.makeText(ctx, "Proxy & DNS tersimpan.", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Batal", null)

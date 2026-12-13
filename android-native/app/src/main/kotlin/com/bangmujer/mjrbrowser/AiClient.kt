@@ -251,8 +251,22 @@ class AiClient(private val context: Context) {
         }
     }
 
+    /**
+     * Proxy dari pengaturan (Batch B): null = langsung seperti sebelumnya;
+     * non-null = chat + daftar model lewat proxy, tanpa fallback diam-diam.
+     * Dibaca segar tiap panggilan supaya toggle langsung berlaku.
+     */
+    private fun javaProxy(): java.net.Proxy? =
+        MjrProxy.resolve(settings.proxyEnabled, settings.proxyHost, settings.proxyPort, settings.proxyType)
+
+    /** Buka koneksi lewat proxy bila disetel, langsung bila tidak. */
+    private fun openConnection(url: URL): HttpURLConnection {
+        val p = javaProxy()
+        return (if (p != null) url.openConnection(p) else url.openConnection()) as HttpURLConnection
+    }
+
     private fun getJson(url: URL, headers: Map<String, String>): Pair<Int, String> {
-        val conn = url.openConnection() as HttpURLConnection
+        val conn = openConnection(url)
         conn.requestMethod = "GET"
         for ((k, v) in headers) conn.setRequestProperty(k, v)
         conn.connectTimeout = 15000
@@ -264,7 +278,7 @@ class AiClient(private val context: Context) {
     }
 
     private fun postJson(url: URL, headers: Map<String, String>, body: String): Pair<Int, String> {
-        val conn = url.openConnection() as HttpURLConnection
+        val conn = openConnection(url)
         conn.requestMethod = "POST"
         for ((k, v) in headers) conn.setRequestProperty(k, v)
         conn.doOutput = true

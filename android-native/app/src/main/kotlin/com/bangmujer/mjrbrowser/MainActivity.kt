@@ -2,6 +2,8 @@ package com.bangmujer.mjrbrowser
 
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.View
+import java.io.File
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -32,11 +34,63 @@ class MainActivity : AppCompatActivity() {
         SecretStore.init(applicationContext)
         downloadManager.connections = MjrSettings(applicationContext).connections
         downloadManager.load()
+        // Batch B: terapkan proxy tersimpan ke WebView + ApiTester SEBELUM
+        // halaman pertama dimuat (override proxy hanya berlaku untuk
+        // koneksi yang dibuka setelah listener-nya dipanggil).
+        WebViewProxy.apply(applicationContext)
+        val proxySettings = MjrSettings(applicationContext)
+        ApiTesterSender.proxy = MjrProxy.resolveApiProxy(
+            proxySettings.proxyEnabled, proxySettings.proxyHost,
+            proxySettings.proxyPort, proxySettings.proxyType
+        )
         showTab(R.id.nav_browser)
         binding.bottomNav.setOnItemSelectedListener { item ->
             showTab(item.itemId)
             true
         }
+        setupMiniPlayer()
+    }
+
+    // Batch D: mini-player di atas bilah bawah, tampil selama ada lagu yang
+    // sedang diputar/dijeda; ketuk barnya → tab Musik, tombolnya → putar/jeda.
+    private val miniPlayerListener = object : MusicPlayerListener {
+        override fun onMusicStateChanged() {
+            updateMiniPlayer()
+        }
+    }
+
+    private fun setupMiniPlayer() {
+        binding.miniPlayerBar.setOnClickListener { navigateToMusic() }
+        binding.miniPlayerPlayPause.setOnClickListener { MusicPlayer.toggle() }
+        MusicPlayer.addListener(miniPlayerListener)
+        updateMiniPlayer()
+    }
+
+    private fun updateMiniPlayer() {
+        val path = MusicPlayer.currentPath
+        if (path == null) {
+            binding.miniPlayerBar.visibility = View.GONE
+            return
+        }
+        binding.miniPlayerBar.visibility = View.VISIBLE
+        binding.miniPlayerTitle.text = File(path).nameWithoutExtension
+        binding.miniPlayerPlayPause.text = if (MusicPlayer.isPlaying) "⏸" else "▶"
+    }
+
+    /**
+     * Batch D: TIDAK ada background playback (tidak ada foreground service
+     * di batch ini) — pemutaran dijeda begitu app meninggalkan foreground.
+     * Pindah tab di dalam app TIDAK menjeda (activity tetap foreground).
+     */
+    override fun onPause() {
+        super.onPause()
+        MusicPlayer.pause()
+    }
+
+    override fun onDestroy() {
+        MusicPlayer.removeListener(miniPlayerListener)
+        MusicPlayer.release()
+        super.onDestroy()
     }
 
     /**
@@ -54,11 +108,15 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    // Batch D: tab File Saya ditambahkan; tab Musik kini memakai MusicFragment
+    // (pemutar asli) sebagai pengganti placeholder-nya — PlaceholderFragment
+    // sendiri tetap ada dan tetap dipakai cabang else di bawah.
     private fun createTab(id: Int): Fragment = when (id) {
         R.id.nav_browser -> BrowserFragment()
         R.id.nav_downloads -> DownloadsFragment()
         R.id.nav_history -> HistoryFragment()
-        R.id.nav_music -> PlaceholderFragment.newInstance("Musik", "Pemutar musik + shuffle/repeat.")
+        R.id.nav_files -> MyFilesFragment()
+        R.id.nav_music -> MusicFragment()
         R.id.nav_ai -> AiFragment()
         R.id.nav_tools -> ToolsFragment()
         else -> PlaceholderFragment.newInstance("?", "")
@@ -123,5 +181,10 @@ class MainActivity : AppCompatActivity() {
 
     fun navigateToBrowser() {
         binding.bottomNav.selectedItemId = R.id.nav_browser
+    }
+
+    /** Pindah ke tab Musik (dipakai tombol "Putar" di File Saya). */
+    fun navigateToMusic() {
+        binding.bottomNav.selectedItemId = R.id.nav_music
     }
 }

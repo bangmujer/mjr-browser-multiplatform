@@ -212,6 +212,17 @@ class DownloadManager(private val context: Context) {
         get() = engine.connections
         set(value) { engine.connections = value }
 
+    /**
+     * Baca ulang proxy dari MjrSettings ke engine (Batch B). Dipanggil
+     * sebelum tiap job jalan, supaya toggle proxy di Tools langsung
+     * berlaku untuk unduhan berikutnya tanpa restart app. Proxy mati =
+     * engine.proxy null = perilaku langsung seperti sebelumnya.
+     */
+    fun refreshProxy() {
+        val s = MjrSettings(context)
+        engine.proxy = MjrProxy.resolve(s.proxyEnabled, s.proxyHost, s.proxyPort, s.proxyType)
+    }
+
     val jobs = mutableListOf<DownloadJob>()
 
     /** Jendela jadwal unduhan (v0.6.0, port iOS): di luar jendela, pump tidak memulai job baru. */
@@ -499,6 +510,7 @@ class DownloadManager(private val context: Context) {
         }
 
         try {
+            refreshProxy()
             if (job.isMegaEncrypted) {
                 // MEGA (slice 3): minta link langsung + nama asli dari API,
                 // unduh ciphertext, lalu dekripsi AES-128-CTR ke file final.
