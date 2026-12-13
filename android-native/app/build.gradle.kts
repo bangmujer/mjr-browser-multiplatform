@@ -12,7 +12,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 1
-        versionName = "0.8.5"
+        versionName = "0.8.6"
     }
 
     buildTypes {
@@ -56,6 +56,11 @@ dependencies {
     implementation("androidx.security:security-crypto:1.0.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // Tahap E2 (Batch F3): ML Kit Text Recognition, model Latin yang
+    // dibundel — pola dependensi yang sama dengan barcode di atas
+    // (com.google.mlkit, versi 16.0.1 per dok. resmi ML Kit).
+    // Belum divalidasi di perangkat: jangan klaim OCR jalan.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.camera:camera-core:1.3.4")
     implementation("androidx.camera:camera-camera2:1.3.4")
     implementation("androidx.camera:camera-lifecycle:1.3.4")
