@@ -419,7 +419,10 @@
     // dibaca langsung; kalau tidak ada foto, native yang memotret,
     // membaca display (Vision + cek AVG), dan meminta konfirmasi
     // sebelum MENGISI kolom lewat __mjrMeterFill. AVG tidak pernah
-    // diisi: hanya dipakai native untuk pencocokan. Tombol
+    // diisi: hanya dipakai native untuk pencocokan. (Android, Batch E:
+    // kalau window.webkit tidak ada, payload dikirim lewat
+    // window.MjrMeterOCR.postMessage(JSON string) — jalur iOS tidak berubah.)
+    // Tombol
     // dinonaktifkan selama alur berjalan dan diaktifkan lagi lewat
     // __mjrMeterDone / __mjrMeterFill.
     var METER_CLASS = 'auto-normal-meter-btn';
@@ -680,10 +683,25 @@
             __mjrMeterActiveCard = card;
             __mjrMeterActiveKey = k;
             var payload = { itemId: k.itemId, cardIndex: k.index, title: cardTitleRaw(card) };
+            // Android (Batch E): WebView tidak punya window.webkit;
+            // bridge-nya window.MjrMeterOCR.postMessage(JSON string),
+            // pola yang sama dengan MjrLog/MjrMedia. iOS tetap lewat
+            // webkit dulu, jadi perilaku iOS tidak berubah.
+            function postMeterBridge(p) {
+                if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mjrMeterOCR) {
+                    window.webkit.messageHandlers.mjrMeterOCR.postMessage(p);
+                    return;
+                }
+                if (window.MjrMeterOCR && window.MjrMeterOCR.postMessage) {
+                    window.MjrMeterOCR.postMessage(JSON.stringify(p));
+                    return;
+                }
+                throw new Error('no meter bridge');
+            }
             function postCapture() {
                 try {
                     payload.type = 'capture';
-                    window.webkit.messageHandlers.mjrMeterOCR.postMessage(payload);
+                    postMeterBridge(payload);
                 } catch (e) {
                     resetMeterButton(card);
                 }
@@ -698,7 +716,7 @@
                     try {
                         payload.type = 'photo';
                         payload.image = dataURL;
-                        window.webkit.messageHandlers.mjrMeterOCR.postMessage(payload);
+                        postMeterBridge(payload);
                     } catch (e) { postCapture(); }
                 } else {
                     postCapture();
