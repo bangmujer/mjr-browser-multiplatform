@@ -75,6 +75,9 @@ public partial class MainWindow : Window
         _downloads.JobsChanged += () =>
             Dispatcher.Invoke(() => { RefreshDownloads(); RefreshHistory(); });
         StartClipboardWatcher(mjrSettings);
+        // Bagian 3b (aditif): penonton folder job ekstensi — kegagalannya
+        // tidak boleh menggagalkan startup, jadi dibungkus try/catch.
+        StartExtensionJobWatcher();
         // v0.7.0 Batch D: breakpoint ditahan → dialog jeda (antrean,
         // satu dialog sekali jalan; JS auto-lanjut setelah 60 dtk).
         ForensicStore.Instance.PendingBreakpoint += (scope, ev) =>
@@ -85,6 +88,8 @@ public partial class MainWindow : Window
         if (!RestorePersistedTabs()) NewTab();
         // Simpan sesi tab saat jendela ditutup (app keluar).
         Closed += (_, _) => PersistTabs();
+        // Bagian 3b (aditif): hentikan penonton folder job ekstensi saat app keluar.
+        Closed += (_, _) => { try { _extensionJobWatcher?.Stop(); } catch { } };
         RefreshDownloads();
         RefreshHistory();
         BuildToolsPage();
@@ -776,6 +781,30 @@ public partial class MainWindow : Window
 
     /// <summary>Deteksi link clipboard (v0.6.0, port iOS): tiap link ditawarkan sekali — isi LinkInput + status.</summary>
     private ClipboardLinkWatcher? _clipboardWatcher;
+
+    /// <summary>Penonton folder antrean job ekstensi browser (bagian 3b, aditif).</summary>
+    private ExtensionJobWatcher? _extensionJobWatcher;
+
+    /// <summary>
+    /// Mulai penonton folder job ekstensi (bagian 3b, aditif): drain file
+    /// tertunda + pantau file baru. Kegagalan apa pun ditelan — watcher
+    /// tidak pernah menggagalkan startup. TIDAK ada popup penawaran
+    /// ekstensi di startup (bagian 3e: penawaran hanya dari Tools /
+    /// sekali setelah registrasi di jendela Ekstensi Browser).
+    /// </summary>
+    private void StartExtensionJobWatcher()
+    {
+        try
+        {
+            _extensionJobWatcher = new ExtensionJobWatcher(_downloads,
+                msg => Dispatcher.Invoke(() => StatusText.Text = msg));
+            _extensionJobWatcher.Start();
+        }
+        catch
+        {
+            // Watcher gagal — app tetap jalan.
+        }
+    }
 
     private void StartClipboardWatcher(MjrSettings settings)
     {
@@ -2212,6 +2241,14 @@ public partial class MainWindow : Window
             {
                 var win = new ExtensionsWindow(CefProfileDir, () =>
                     _activeTab?.Browser.GetBrowser().GetHost().RequestContext);
+                win.Owner = this;
+                win.ShowDialog();
+            }),
+            // Kartu BARU bagian 3g (aditif — kartu yang ada tidak diubah):
+            // Ekstensi Browser (host native messaging + capture dari Chrome/Firefox).
+            new("🔌", "Ekstensi Browser", "Tangkap unduhan dari Chrome & Firefox + status host.", "Browser", null, () =>
+            {
+                var win = new BrowserExtensionWindow();
                 win.Owner = this;
                 win.ShowDialog();
             }),
