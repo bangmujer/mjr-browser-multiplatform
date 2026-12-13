@@ -32,77 +32,155 @@ public static class Program
         // bawaan sudah menemukan libcef.so di subfolder
         // CefGlueBrowserProcess/ (terbukti: run xvfb 45 dtk tanpa crash +
         // folder cache CEF terbentuk). Jangan diubah lagi.
-        CefRuntime.Load();
-        MjrDebug.Log("CefRuntime.Load() ok");
-
-        // argv[0] HARUS nama program: cef_main_args_t native menganggap
-        // argv[0] sebagai nama program. Main(string[] args) .NET TIDAK
-        // menyertakannya — tanpa prepend ini, argumen pertama subprocess
-        // ("--type=zygote") dianggap nama program, switch --type hilang,
-        // ExecuteProcess mengembalikan -1 di subprocess → subprocess
-        // menjalankan aplikasi penuh → fork bomb (terbukti 2026-12-06:
-        // 99 proses dalam 25 dtk, 0 yang menyelesaikan Initialize).
-        var argv = new string[args.Length + 1];
-        argv[0] = Environment.ProcessPath ?? "MJRBrowser";
-        Array.Copy(args, 0, argv, 1, args.Length);
-        // v0.7.0 Batch C: proxy dari pengaturan (berlaku saat CEF start;
-        // ubah proxy → restart aplikasi). DNS kustom hanya tersimpan.
-        // Argumen tervalidasi (port MjrProxy): host kosong / port di luar
-        // 1-65535 = proxy mati, bukan argumen sampah ke CEF.
-        var proxyArg = Mjr.Core.MjrSettings.Load().Proxy.ValidatedProxyServerArg;
-        if (proxyArg != null)
+        // Pelindung startup (2026-12-13): wilayah ini berjalan SEBELUM GTK
+        // di-init — kegagalannya dilaporkan lewat log + stderr saja (tanpa dialog).
+        try
         {
-            var extended = new string[argv.Length + 1];
-            Array.Copy(argv, extended, argv.Length);
-            extended[^1] = "--proxy-server=" + proxyArg;
-            argv = extended;
+            CefRuntime.Load();
+            MjrDebug.Log("CefRuntime.Load() ok");
+
+            // argv[0] HARUS nama program: cef_main_args_t native menganggap
+            // argv[0] sebagai nama program. Main(string[] args) .NET TIDAK
+            // menyertakannya — tanpa prepend ini, argumen pertama subprocess
+            // ("--type=zygote") dianggap nama program, switch --type hilang,
+            // ExecuteProcess mengembalikan -1 di subprocess → subprocess
+            // menjalankan aplikasi penuh → fork bomb (terbukti 2026-12-06:
+            // 99 proses dalam 25 dtk, 0 yang menyelesaikan Initialize).
+            var argv = new string[args.Length + 1];
+            argv[0] = Environment.ProcessPath ?? "MJRBrowser";
+            Array.Copy(args, 0, argv, 1, args.Length);
+            // v0.7.0 Batch C: proxy dari pengaturan (berlaku saat CEF start;
+            // ubah proxy → restart aplikasi). DNS kustom hanya tersimpan.
+            // Argumen tervalidasi (port MjrProxy): host kosong / port di luar
+            // 1-65535 = proxy mati, bukan argumen sampah ke CEF.
+            var proxyArg = Mjr.Core.MjrSettings.Load().Proxy.ValidatedProxyServerArg;
+            if (proxyArg != null)
+            {
+                var extended = new string[argv.Length + 1];
+                Array.Copy(argv, extended, argv.Length);
+                extended[^1] = "--proxy-server=" + proxyArg;
+                argv = extended;
+            }
+            var mainArgs = new CefMainArgs(argv);
+            var exitCode = CefRuntime.ExecuteProcess(mainArgs, cefApp, IntPtr.Zero);
+            MjrDebug.Log($"ExecuteProcess -> {exitCode}");
+            if (exitCode >= 0) return exitCode;
+
+            // Pengaman fork bomb: kalau ini subprocess (--type=...) tapi
+            // ExecuteProcess gagal mengenalinya, keluar langsung — jangan
+            // pernah menjalankan aplikasi penuh dari proses subprocess.
+            if (args.Any(a => a.StartsWith("--type=", StringComparison.Ordinal)))
+            {
+                MjrDebug.Log("Subprocess tanpa ExecuteProcess — keluar (pengaman fork bomb).");
+                return 0;
+            }
+
+            var settings = new CefSettings
+            {
+                WindowlessRenderingEnabled = true,
+                MultiThreadedMessageLoop = true,
+                NoSandbox = true,
+                // Subprocess HARUS executable ini sendiri (bukan helper
+                // Xilium.CefGlue.BrowserProcess): render process harus
+                // menjalankan kode MJR (MjrRenderProcessHandler → objek
+                // window.Mjr* di V8). Helper generik tidak punya handler itu.
+                // ProcessPath null → string kosong = CEF pakai exe ini (default).
+                BrowserSubprocessPath = Environment.ProcessPath ?? "",
+                CachePath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "MisterDownloadManager", "cef-cache"),
+                PersistSessionCookies = true,
+                LogSeverity = CefLogSeverity.Warning,
+            };
+            CefRuntime.Initialize(mainArgs, settings, cefApp, IntPtr.Zero);
+            MjrDebug.Log("CEF initialized (WindowlessRendering, MultiThreadedMessageLoop)");
         }
-        var mainArgs = new CefMainArgs(argv);
-        var exitCode = CefRuntime.ExecuteProcess(mainArgs, cefApp, IntPtr.Zero);
-        MjrDebug.Log($"ExecuteProcess -> {exitCode}");
-        if (exitCode >= 0) return exitCode;
-
-        // Pengaman fork bomb: kalau ini subprocess (--type=...) tapi
-        // ExecuteProcess gagal mengenalinya, keluar langsung — jangan
-        // pernah menjalankan aplikasi penuh dari proses subprocess.
-        if (args.Any(a => a.StartsWith("--type=", StringComparison.Ordinal)))
+        catch (Exception ex)
         {
-            MjrDebug.Log("Subprocess tanpa ExecuteProcess — keluar (pengaman fork bomb).");
-            return 0;
+            // Gagal sebelum GTK jalan: jangan pernah menjalankan aplikasi penuh
+            // dari sini; keluar dengan kode 1 sesudah log ditulis.
+            TryShutdownCef();
+            ReportStartupFailure(ex, "inisialisasi CEF", showDialog: false);
+            return 1;
         }
 
-        var settings = new CefSettings
+        try
         {
-            WindowlessRenderingEnabled = true,
-            MultiThreadedMessageLoop = true,
-            NoSandbox = true,
-            // Subprocess HARUS executable ini sendiri (bukan helper
-            // Xilium.CefGlue.BrowserProcess): render process harus
-            // menjalankan kode MJR (MjrRenderProcessHandler → objek
-            // window.Mjr* di V8). Helper generik tidak punya handler itu.
-            // ProcessPath null → string kosong = CEF pakai exe ini (default).
-            BrowserSubprocessPath = Environment.ProcessPath ?? "",
-            CachePath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "MisterDownloadManager", "cef-cache"),
-            PersistSessionCookies = true,
-            LogSeverity = CefLogSeverity.Warning,
-        };
-        CefRuntime.Initialize(mainArgs, settings, cefApp, IntPtr.Zero);
-        MjrDebug.Log("CEF initialized (WindowlessRendering, MultiThreadedMessageLoop)");
+            // URL awal boleh dari argumen (berguna untuk smoke test + buka link
+            // dari luar): argumen pertama yang diawali http(s):// atau file://.
+            var startUrl = args.FirstOrDefault(a =>
+                a.StartsWith("http://") || a.StartsWith("https://") || a.StartsWith("file://"))
+                ?? "https://www.google.com";
 
-        // URL awal boleh dari argumen (berguna untuk smoke test + buka link
-        // dari luar): argumen pertama yang diawali http(s):// atau file://.
-        var startUrl = args.FirstOrDefault(a =>
-            a.StartsWith("http://") || a.StartsWith("https://") || a.StartsWith("file://"))
-            ?? "https://www.google.com";
-
-        Application.Init();
-        var win = new MainWindow(startUrl);
-        win.ShowAll();
-        Application.Run();
-        CefRuntime.Shutdown();
+            Application.Init();
+            var win = new MainWindow(startUrl);
+            win.ShowAll();
+            Application.Run();
+            CefRuntime.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            // Gagal sesudah GTK jalan: matikan CEF dengan rapi, tulis log,
+            // tampilkan dialog error supaya kegagalan terlihat (bukan mati diam-diam).
+            TryShutdownCef();
+            ReportStartupFailure(ex, "jendela utama", showDialog: true);
+            return 1;
+        }
         return 0;
+    }
+
+    /// <summary>
+    /// Pelindung startup (2026-12-13): kegagalan startup Linux sebelumnya mati
+    /// diam-diam tanpa jendela/pesan apa pun. Setiap exception di Main kini selalu:
+    /// (1) ditulis ke stderr, (2) ditulis ke file mjr-debug.log TANPA menunggu
+    /// MJR_DEBUG=1, (3) ditampilkan lewat dialog GTK kalau GTK sudah jalan.
+    /// Helper ini tidak pernah melempar.
+    /// </summary>
+    private static void ReportStartupFailure(Exception ex, string stage, bool showDialog)
+    {
+        var detail = $"[STARTUP GAGAL] tahap={stage} {ex.GetType().FullName}: {ex.Message}\n{ex.StackTrace}";
+        try
+        {
+            Console.Error.WriteLine("[MJR] " + detail);
+            Console.Error.Flush();
+        }
+        catch { }
+        MjrDebug.Log(detail);
+        try
+        {
+            var path = MjrDebug.LogFilePath;
+            if (path != null)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss}] {detail}\n");
+            }
+        }
+        catch { }
+        if (showDialog) ShowStartupErrorDialog(ex);
+    }
+
+    private static void ShowStartupErrorDialog(Exception ex)
+    {
+        try
+        {
+            var logPath = MjrDebug.LogFilePath ?? "(path log tidak tersedia)";
+            var text = "MJR Browser tidak bisa dibuka.\n\n" + ex.GetType().Name + ": " + ex.Message +
+                "\n\nDetail lengkap ditulis ke:\n" + logPath;
+            // Format "{0}" + argumen: isi pesan TIDAK boleh jadi format string
+            // (ex.Message bisa mengandung kurung kurawal) — kalau tidak, dialog
+            // gagal justru saat dibutuhkan.
+            var dialog = new MessageDialog(null, DialogFlags.Modal, MessageType.Error,
+                ButtonsType.Close, "{0}", text);
+            dialog.Title = "MJR Browser — gagal dibuka";
+            dialog.Run();
+            dialog.Destroy();
+        }
+        catch { /* Dialog gagal (mis. GTK belum ter-init) — log + stderr sudah cukup. */ }
+    }
+
+    private static void TryShutdownCef()
+    {
+        try { CefRuntime.Shutdown(); } catch { }
     }
 }
 
