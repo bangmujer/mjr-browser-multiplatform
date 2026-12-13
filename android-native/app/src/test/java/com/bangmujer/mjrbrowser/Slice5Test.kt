@@ -210,9 +210,10 @@ class Slice5Test {
 
     // --- Userscript (daftar bawaan) ---
     @Test fun builtinIdsContainRecorder() {
-        assertEquals(11, UserscriptManager.builtinIds.size)
+        assertEquals(12, UserscriptManager.builtinIds.size)
         assertTrue(UserscriptManager.builtinIds.contains("forensic-recorder"))
         assertTrue(UserscriptManager.builtinIds.contains("timer-bypass"))
+        assertTrue(UserscriptManager.builtinIds.contains("auto-normal"))
     }
 
     // --- Server berbagi file (socket [::1]) ---

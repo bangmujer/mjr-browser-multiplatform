@@ -28,20 +28,20 @@ class V083BTest {
     @Test
     fun httpProxyUsesHttpTypeAndTrimsHost() {
         val p = MjrProxy.resolve(true, "  proxy.contoh.com ", 8080, "HTTP")!!
-        assertEquals(Proxy.Type.HTTP, p.type)
-        assertEquals("proxy.contoh.com", (p.address as java.net.InetSocketAddress).hostString)
-        assertEquals(8080, (p.address as java.net.InetSocketAddress).port)
+        assertEquals(Proxy.Type.HTTP, p.type())
+        assertEquals("proxy.contoh.com", (p.address() as java.net.InetSocketAddress).hostString)
+        assertEquals(8080, (p.address() as java.net.InetSocketAddress).port)
     }
 
     @Test
     fun socks5ProxyUsesSocksType() {
         val p = MjrProxy.resolve(true, "127.0.0.1", 1080, "SOCKS5")!!
-        assertEquals(Proxy.Type.SOCKS, p.type)
+        assertEquals(Proxy.Type.SOCKS, p.type())
         // Bentuk "SOCKS" dan kapitalisasi lain juga SOCKS.
-        assertEquals(Proxy.Type.SOCKS, MjrProxy.resolve(true, "127.0.0.1", 1080, "socks")!!.type)
-        assertEquals(Proxy.Type.SOCKS, MjrProxy.resolve(true, "127.0.0.1", 1080, "Socks5")!!.type)
+        assertEquals(Proxy.Type.SOCKS, MjrProxy.resolve(true, "127.0.0.1", 1080, "socks")!!.type())
+        assertEquals(Proxy.Type.SOCKS, MjrProxy.resolve(true, "127.0.0.1", 1080, "Socks5")!!.type())
         // Jenis tak dikenal = HTTP (perilaku lama pengaturan).
-        assertEquals(Proxy.Type.HTTP, MjrProxy.resolve(true, "127.0.0.1", 8080, "APA")!!.type)
+        assertEquals(Proxy.Type.HTTP, MjrProxy.resolve(true, "127.0.0.1", 8080, "APA")!!.type())
     }
 
     @Test
