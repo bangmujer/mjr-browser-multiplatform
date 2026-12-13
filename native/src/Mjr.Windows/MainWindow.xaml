@@ -7,12 +7,12 @@
         Background="{StaticResource MjrBackground}">
   <Grid>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="200" />
+      <ColumnDefinition x:Name="SidebarColumn" Width="200" />
       <ColumnDefinition Width="*" />
     </Grid.ColumnDefinitions>
 
     <!-- Sidebar ala Fluent NavigationView -->
-    <Border Grid.Column="0" Background="{StaticResource MjrSidebar}"
+    <Border x:Name="SidebarPanel" Grid.Column="0" Background="{StaticResource MjrSidebar}"
             BorderBrush="{StaticResource MjrBorder}" BorderThickness="0,0,1,0">
       <StackPanel Margin="8">
         <TextBlock Text="MJR Browser" FontWeight="Bold"
@@ -31,6 +31,9 @@
           <ListBoxItem Content="🤖 AI" Tag="Ai" />
           <ListBoxItem Content="🧰 Tools" Tag="Tools" />
         </ListBox>
+        <!-- Konsep Safari+Arc: sidebar bisa diciutkan; tombol ini di bawah daftar. -->
+        <Button x:Name="SidebarCollapseButton" Content="⟨ Ciutkan" Click="SidebarCollapse_Click"
+                Margin="8,16,8,0" ToolTip="Sembunyikan sidebar (tombol ☰ di baris tab menampilkannya lagi)" />
       </StackPanel>
     </Border>
 
@@ -46,29 +49,47 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="8,8,8,0">
+          <Button x:Name="SidebarShowButton" Content="☰" Click="SidebarShow_Click" Width="32"
+                  Visibility="Collapsed" ToolTip="Tampilkan sidebar" />
           <StackPanel x:Name="TabStrip" Orientation="Horizontal" />
           <Button Content="+" Click="NewTab_Click" Width="32" ToolTip="Tab baru (Ctrl+T)" />
           <Button Content="◉" Click="NewIncognitoTab_Click" Width="32" ToolTip="Tab incognito baru (Ctrl+Shift+N)" />
           <Button x:Name="ReopenTabButton" Content="↩" Click="ReopenTab_Click" Width="32" ToolTip="Buka tab yang ditutup (Ctrl+Shift+T)" />
         </StackPanel>
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="8,8,8,4">
-          <Button Content="←" Click="Back_Click" Width="32" />
-          <Button Content="→" Click="Forward_Click" Width="32" />
-          <Button Content="⟳" Click="Reload_Click" Width="32" />
-          <Button Content="⌂" Click="Home_Click" Width="32" ToolTip="Halaman awal" />
-          <TextBox x:Name="AddressBox" MinWidth="320" KeyDown="AddressBox_KeyDown" />
-          <Button Content="Buka" Click="Go_Click" />
-          <Button Content="☆" Click="Bookmark_Click" Width="32" ToolTip="Simpan halaman ini ke favorit" />
-          <Button Content="📖" Click="ReadingList_Click" Width="32" ToolTip="Daftar bacaan" />
-          <Button Content="🖨" Click="Print_Click" Width="32" ToolTip="Cetak halaman ini (Ctrl+P)" />
-          <Button Content="Unduh video" Click="DownloadVideo_Click" />
-          <Button Content="🔑 Isi kata sandi" Click="Autofill_Click" ToolTip="Isi kata sandi tersimpan untuk situs ini" />
-          <Button Content="🔍 Forensik" Click="Forensics_Click" ToolTip="Forensik halaman ini" />
-          <Button Content="📖 Mode baca" Click="ReaderMode_Click" ToolTip="Tampilkan artikel tanpa iklan" />
-          <Button Content="🌐 Terjemahkan" Click="Translate_Click" ToolTip="Terjemahkan halaman ini" />
-          <Button Content="⚙ Situs ini" Click="SiteSettings_Click" ToolTip="Pengaturan untuk situs ini (UA, gambar, JS)" />
-          <Button Content="🔎 Cari" Click="Find_Click" ToolTip="Cari di halaman (Ctrl+F)" />
-        </StackPanel>
+        <!-- Konsep Safari+Arc: tombol navigasi kiri, pil alamat mengambang di tengah,
+             tombol aksi kanan. Semua tombol/fitur dipertahankan, hanya tata letaknya. -->
+        <Grid Grid.Row="1" Margin="8,8,8,4">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Content="←" Click="Back_Click" Width="32" />
+            <Button Content="→" Click="Forward_Click" Width="32" />
+            <Button Content="⟳" Click="Reload_Click" Width="32" />
+            <Button Content="⌂" Click="Home_Click" Width="32" ToolTip="Halaman awal" />
+          </StackPanel>
+          <Border Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                  MinWidth="320" Margin="12,0" Padding="10,2"
+                  Background="{StaticResource MjrCard}" BorderBrush="{StaticResource MjrBorder}"
+                  BorderThickness="1" CornerRadius="18">
+            <TextBox x:Name="AddressBox" MinWidth="280" Style="{StaticResource AddressPillTextBox}" KeyDown="AddressBox_KeyDown" />
+          </Border>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Content="Buka" Click="Go_Click" />
+            <Button Content="☆" Click="Bookmark_Click" Width="32" ToolTip="Simpan halaman ini ke favorit" />
+            <Button Content="📖" Click="ReadingList_Click" Width="32" ToolTip="Daftar bacaan" />
+            <Button Content="🖨" Click="Print_Click" Width="32" ToolTip="Cetak halaman ini (Ctrl+P)" />
+            <Button Content="Unduh video" Click="DownloadVideo_Click" />
+            <Button Content="🔑 Isi kata sandi" Click="Autofill_Click" ToolTip="Isi kata sandi tersimpan untuk situs ini" />
+            <Button Content="🔍 Forensik" Click="Forensics_Click" ToolTip="Forensik halaman ini" />
+            <Button Content="📖 Mode baca" Click="ReaderMode_Click" ToolTip="Tampilkan artikel tanpa iklan" />
+            <Button Content="🌐 Terjemahkan" Click="Translate_Click" ToolTip="Terjemahkan halaman ini" />
+            <Button Content="⚙ Situs ini" Click="SiteSettings_Click" ToolTip="Pengaturan untuk situs ini (UA, gambar, JS)" />
+            <Button Content="🔎 Cari" Click="Find_Click" ToolTip="Cari di halaman (Ctrl+F)" />
+          </StackPanel>
+        </Grid>
         <!-- v0.6.0: bilah cari di halaman -->
         <StackPanel x:Name="FindBar" Grid.Row="2" Orientation="Horizontal" Margin="8,0,8,4" Visibility="Collapsed">
           <TextBox x:Name="FindBox" Width="240" VerticalContentAlignment="Center" TextChanged="FindBox_TextChanged" KeyDown="FindBox_KeyDown" ToolTip="Cari di halaman…" />

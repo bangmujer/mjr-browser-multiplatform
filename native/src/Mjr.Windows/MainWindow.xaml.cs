@@ -115,6 +115,25 @@ public partial class MainWindow : Window
         OtherTitle.Text = tag == "Music" ? "Musik" : "";
     }
 
+    /// <summary>Konsep Safari+Arc: ciutkan sidebar (kolom lebar 0 + panel disembunyikan;
+    /// NavList tidak disentuh sehingga pilihannya tetap saat sidebar ditampilkan lagi).</summary>
+    private void SidebarCollapse_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || SidebarPanel == null) return;
+        SidebarColumn.Width = new GridLength(0);
+        SidebarPanel.Visibility = Visibility.Collapsed;
+        SidebarShowButton.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Konsep Safari+Arc: tampilkan lagi sidebar yang diciutkan.</summary>
+    private void SidebarShow_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || SidebarPanel == null) return;
+        SidebarColumn.Width = new GridLength(200);
+        SidebarPanel.Visibility = Visibility.Visible;
+        SidebarShowButton.Visibility = Visibility.Collapsed;
+    }
+
     private void Go_Click(object sender, RoutedEventArgs e) => Navigate();
     // --- Tab browser + buka-ulang tab (paritas v1.1.20) ---
     /// <summary>Tab baru; tanpa URL = tab halaman awal (v0.7.0, port iOS showsStartPage).
@@ -345,6 +364,10 @@ public partial class MainWindow : Window
             {
                 Content = prefix + title,
                 FontWeight = tab == _activeTab ? FontWeights.Bold : FontWeights.Normal,
+                // Konsep Safari+Arc: tab aktif = kartu putih, tab lain transparan tanpa bingkai
+                // (penanda grup di bawah tetap dipertahankan blok group di bawah ini).
+                Background = tab == _activeTab ? (System.Windows.Media.Brush)FindResource("MjrCard") : System.Windows.Media.Brushes.Transparent,
+                BorderThickness = new Thickness(0),
                 Margin = new Thickness(0, 0, 2, 0),
                 Padding = new Thickness(8, 2, 8, 2),
             };

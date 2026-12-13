@@ -86,6 +86,33 @@
         </Setter>
       </Style>
 
+      <!-- Pil alamat ala Safari: tanpa bingkai sendiri, bentuknya dari Border
+           pembungkus di MainWindow.xaml; fokus = tint teal halus. -->
+      <Style x:Key="AddressPillTextBox" TargetType="TextBox">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{StaticResource MjrForeground}" />
+        <Setter Property="Padding" Value="4,2" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="TextBox">
+              <Border Background="{TemplateBinding Background}">
+                <ScrollViewer x:Name="PART_ContentHost"
+                              Margin="{TemplateBinding Padding}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsFocused" Value="True">
+                  <Setter Property="Background" Value="{StaticResource MjrAccentHover}" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+
       <!-- Item daftar (NavList + kategori Tools): pil membulat, terpilih = tint teal. -->
       <Style TargetType="ListBoxItem">
         <Setter Property="Padding" Value="10,8" />
