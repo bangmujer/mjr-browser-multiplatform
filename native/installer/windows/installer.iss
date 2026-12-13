@@ -30,6 +30,8 @@ Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
+; Ikon installer + Add/Remove Programs: .ico proyek Mjr.Windows (logo yang sama dengan Linux)
+SetupIconFile=..\..\src\Mjr.Windows\mjr-browser.ico
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
