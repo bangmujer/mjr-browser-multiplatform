@@ -6,6 +6,25 @@
 
 - **Port ekstensi browser + native host (belum terbukti jalan)**: ekstensi pendamping ala Mister Download Manager (anefzaoui/misterdownloadmanager, GPLv3, atribusi di `extension/NOTICE.md`) di-rebrand ke folder root `extension/` (host `com.mjrbrowser.host`, kunci upstream dibuang, versi 0.1.0, varian Chrome/Firefox/Safari) + host C# baru `Mjr.NativeHost` (`native/src/Mjr.NativeHost/`, protokol native messaging u32 LE + JSON, jawaban aman default, START_WAIT 20 detik) yang menulis job unduhan ke folder antrean; intake Windows (`ExtensionIntake` + `ExtensionJobWatcher` + jendela Tools "Ekstensi Browser") memasukkan job ke DownloadManager yang sudah ada. Cookie login diteruskan lewat file job dan file job bercookie dihapus watcher sesudah diproses (keputusan user 2026-12-13). Belum ada bukti compile/publish host di CI, belum ada store listing (pengajuan Chrome Web Store/AMO langkah akun user), belum ada uji perangkat — jangan klaim unduhan dari Chrome/Firefox masuk antrean MJR sebelum uji perangkat membuktikannya. Utang v1: perintah menu, daftar link, dan pemilih kualitas video HLS/DASH ditolak host dengan jawaban unsupported. VERSION tidak di-bump (tetap 0.8.6).
 
+## 0.8.9
+
+### Added
+
+- **Tab overview grid** (port TabOverviewView iOS): kartu tab dengan snapshot opsional, pencarian, seksi grup, dan seksi tidak aktif lebih dari 21 hari dengan tombol tutup massal.
+- **AI projects + buat gambar**: filter sesi per proyek, kelola/pindah sesi antar proyek, dan dialog Buat gambar (endpoint images/generations provider bentuk-OpenAI; Gemini/Claude ditolak jujur) yang menyimpan hasil ke folder unduhan.
+- **Forensik exporter lengkap**: Salin Postman/OpenAPI/Insomnia/PHP, Buat userscript, Token & resep (nilai dimasking), dan Deteksi GraphQL dari rekaman forensik.
+- **Platform**: Picture-in-Picture video dari menu titik tiga; kunci PIN aplikasi untuk Kata Sandi tersimpan (Windows Hello asli belum aktif — butuh proyeksi WinRT); skala antarmuka 80-150% (chrome saja); tema Premium Dark/Light; bahasa antarmuka 6 bahasa untuk menu utama (Arab RTL).
+- **Unduhan lanjutan**: maks file bersamaan default 5 dengan antrean yang benar-benar mengisi semua slot, batas kecepatan global KB/s, mode cepat 60 koneksi, unduhan baru mulai jeda, lanjutkan antrean otomatis saat dibuka, matikan PC setelah semua selesai (hitung mundur 60 detik bisa batal), segment bar per koneksi di detail job, Ulang dari awal, Gabung audio dari detail, dan aksi massal multi-select (jeda/lanjut/hapus terpilih). Pengaturan di Tools → Pengaturan unduhan.
+
+- **Tawaran simpan login** saat submit form kata sandi (HTTPS saja, incognito dibuang, jangan-tanya-lagi per host; kata sandi tidak pernah ke log), **QR halaman ini**, **Bagikan sesi**, **Lihat source halaman**, **Paste Link** di halaman awal, dan **Cari pengaturan** (hub searchable). Mode kompatibilitas UA per situs ternyata sudah ada.
+- **Impor Ekstensi** dari .zip/.crx (CRX2/CRX3)/folder dengan dialog izin sebelum pasang (aktif sesudah restart; tanda tangan CRX tidak diverifikasi). Sekalian memperbaiki bug lama: ekstensi unpacked tidak pernah termuat karena filter `--load-extension` memakai Directory.Exists untuk path berkas.
+- **Musik lanjutan**: antrean putar, shuffle, repeat mati/semua/satu, artwork tertanam (ID3/FLAC/MP4), mini player lintas halaman, sleep timer dengan fade.
+- **File Saya lanjutan**: penampil plist (XML+biner), hex, SQLite (parse manual hanya-baca), CSV tabel, Buka sebagai…, Favorit, Baru Dihapus (sampah aplikasi, bisa pulihkan), dan Pindah berkas. Hapus kini memindah ke Baru Dihapus, bukan permanen.
+
+### Changed
+
+- **Catatan rilis ringkas**: deskripsi halaman rilis GitHub dipotong (bullet kalimat pertama, maks 8 per seksi) dan aset berversi lama di rilis latest dibersihkan otomatis; detail lengkap tetap di CHANGELOG.md ini.
+
 ## 0.8.8
 
 ### Added
