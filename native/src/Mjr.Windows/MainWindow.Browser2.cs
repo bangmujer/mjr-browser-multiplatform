@@ -286,8 +286,30 @@ public partial class MainWindow : Window
         panel.Children.Add(customBox);
         var imgCheck = new CheckBox { Content = "Muat gambar", IsChecked = setting.ImagesEnabled, Margin = new Thickness(0, 0, 0, 4) };
         panel.Children.Add(imgCheck);
-        var jsCheck = new CheckBox { Content = "Aktifkan JavaScript", IsChecked = setting.JavaScriptEnabled, Margin = new Thickness(0, 0, 0, 12) };
+        var jsCheck = new CheckBox { Content = "Aktifkan JavaScript", IsChecked = setting.JavaScriptEnabled, Margin = new Thickness(0, 0, 0, 4) };
         panel.Children.Add(jsCheck);
+        // Shield per situs (v0.8.8): freeze timer + status perlindungan.
+        var freezeCheck = new CheckBox
+        {
+            Content = "Bekukan timer di situs ini",
+            IsChecked = setting.FreezeTimers,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        panel.Children.Add(freezeCheck);
+        var us = new UserscriptManager();
+        us.Load();
+        var adblockOn = us.EnabledBuiltinIds(settings).Contains("adblock.js");
+        var shieldInfo = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 12),
+            Text = "Perlindungan: AdBlock kosmetik "
+                + (adblockOn ? "nyala" : "mati")
+                + " • Tracking protection "
+                + (settings.TrackingProtectionStrict ? "Ketat" : "Standar")
+                + " (diatur global di Tools).",
+        };
+        panel.Children.Add(shieldInfo);
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         var saveBtn = new Button { Content = "Simpan & muat ulang", Padding = new Thickness(16, 4, 16, 4) };
         saveBtn.Click += (_, _) =>
@@ -302,6 +324,7 @@ public partial class MainWindow : Window
             setting.CustomUserAgent = customBox.Text.Trim();
             setting.ImagesEnabled = imgCheck.IsChecked == true;
             setting.JavaScriptEnabled = jsCheck.IsChecked == true;
+            setting.FreezeTimers = freezeCheck.IsChecked == true;
             SiteSettingsStore.SetForHost(settings.SiteSettings, host, setting);
             settings.Save();
             if (_activeTab != null) ApplySiteSettings(_activeTab);

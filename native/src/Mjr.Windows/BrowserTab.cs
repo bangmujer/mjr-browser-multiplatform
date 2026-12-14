@@ -25,4 +25,11 @@ public sealed class BrowserTab
     public bool IsIncognito { get; init; }
     /// <summary>Id grup tab (v0.6.0, port iOS); null = tanpa grup.</summary>
     public string? GroupId { get; set; }
+
+    /// <summary>Riwayat navigasi tab ini (v0.8.8, port
+    /// BackForwardHistoryView iOS): tumpukan URL + posisi sekarang,
+    /// diisi dari AddressChanged. CefSharp tidak mengekspos riwayat
+    /// navigasi, jadi dicatat sendiri.</summary>
+    public List<string> NavHistory { get; } = new();
+    public int NavIndex { get; set; } = -1;
 }

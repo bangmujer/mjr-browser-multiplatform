@@ -115,10 +115,12 @@
           <Border Grid.Column="1" Style="{StaticResource MjrGlassPill}" Margin="8,0,0,0">
             <StackPanel Orientation="Horizontal">
               <Button x:Name="BackButton" Content="&#xE72B;"
+                      MouseRightButtonUp="BackButton_RightClick"
                       Style="{StaticResource MjrIconButton}" Click="Back_Click"
                       ToolTip="Kembali (Alt+←)" AutomationProperties.Name="Kembali" />
               <Rectangle Width="1" Margin="1,6" Fill="{DynamicResource MjrBorder}" />
               <Button x:Name="ForwardButton" Content="&#xE72A;"
+                      MouseRightButtonUp="ForwardButton_RightClick"
                       Style="{StaticResource MjrIconButton}" Click="Forward_Click"
                       ToolTip="Maju (Alt+→)" AutomationProperties.Name="Maju" />
             </StackPanel>
@@ -283,6 +285,8 @@
           </StackPanel>
           <Button Content="Cari" Click="ResolveLink_Click" Margin="8,16,0,0" Padding="16,4"
                   VerticalAlignment="Top" />
+          <Button Content="Dari clipboard" Click="AddFromClipboard_Click" Margin="8,16,0,0" Padding="12,4"
+                  VerticalAlignment="Top" ToolTip="Tempel link dari clipboard lalu cari" />
           <StackPanel Margin="8,0,0,0">
             <TextBlock Text="Checksum (opsional)" FontSize="11" Foreground="{DynamicResource MjrMuted}" Margin="2,0,0,2" />
             <TextBox x:Name="ChecksumInput" Width="200" VerticalContentAlignment="Center"
@@ -367,6 +371,10 @@
             <Button x:Name="MyFilesUpBtn" Content="&#xE70E;" Style="{StaticResource MjrIconButton}"
                     Click="MyFilesUp_Click" Margin="8,0,0,0" ToolTip="Ke folder atas" />
             <Button Content="Bagikan via WiFi" Click="MyFilesShare_Click" Margin="8,0,0,0" />
+            <Button Content="Folder baru" Click="MyFilesNewFolder_Click" Margin="8,0,0,0" />
+            <Button Content="Impor…" Click="MyFilesImport_Click" Margin="8,0,0,0" />
+            <Button Content="Terbesar" Click="MyFilesLargest_Click" Margin="8,0,0,0" />
+            <Button Content="Duplikat" Click="MyFilesDuplicates_Click" Margin="8,0,0,0" />
           </StackPanel>
           <TextBlock x:Name="MyFilesPath" Foreground="{DynamicResource MjrMuted}" FontSize="11" />
         </StackPanel>
@@ -465,6 +473,14 @@
               <StackPanel x:Name="PlatformNotes" />
               <TextBlock Text="Riwayat" FontSize="16" FontWeight="Bold" Margin="0,16,0,4" />
               <Button x:Name="ToolsClearHistoryBtn" Content="Hapus semua riwayat" Click="ToolsClearHistory_Click" Margin="0,8,0,0" Padding="12,4" HorizontalAlignment="Left" />
+              <TextBlock Text="Penyimpanan" FontSize="16" FontWeight="Bold" Margin="0,16,0,4" />
+              <TextBlock x:Name="ToolsStorageInfo" TextWrapping="Wrap" Foreground="{DynamicResource MjrMuted}" />
+              <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Content="Hapus cache browser" Click="ToolsClearCache_Click" Padding="12,4" />
+                <CheckBox x:Name="ToolsToastCheck" Content="Toast saat unduhan selesai"
+                          Margin="16,0,0,0" VerticalAlignment="Center"
+                          Checked="ToolsToastCheck_Changed" Unchecked="ToolsToastCheck_Changed" />
+              </StackPanel>
               <TextBlock Text="Tentang" FontSize="16" FontWeight="Bold" Margin="0,16,0,4" />
               <TextBlock x:Name="ToolsAbout" TextWrapping="Wrap" Foreground="{DynamicResource MjrMuted}" />
             </StackPanel>
@@ -472,18 +488,72 @@
         </Grid>
       </Grid>
 
-      <!-- Musik: keadaan kosong jujur sampai pemutar media di-port -->
-      <Grid x:Name="OtherPage" Visibility="Collapsed" Margin="16">
-        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
-          <TextBlock Text="&#xE8D6;" FontFamily="{StaticResource MjrIconFont}" FontSize="44"
-                     Foreground="{DynamicResource MjrMuted}" HorizontalAlignment="Center" />
-          <TextBlock x:Name="OtherTitle" FontSize="20" FontWeight="Bold"
-                     HorizontalAlignment="Center" Margin="0,14,0,6" />
-          <TextBlock Text="Pemutar musik MJR belum tersedia di Windows. Fitur ini masih disiapkan — unduhan audio tetap bisa diputar dari folder unduhan."
-                     Foreground="{DynamicResource MjrMuted}" TextWrapping="Wrap"
-                     TextAlignment="Center" />
+      <!-- Musik & video: pustaka dari folder unduhan + pemutar
+           (v0.8.8, port MediaPlayer iOS; MediaElement WPF) -->
+      <Grid x:Name="MusicPage" Visibility="Collapsed" Margin="16">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
+          <TextBlock Text="Musik &amp; Video" FontSize="20" FontWeight="Bold"
+                     VerticalAlignment="Center" />
+          <Button Content="Muat ulang pustaka" Click="MusicRefresh_Click"
+                  Margin="16,0,0,0" Padding="12,4" />
+          <Button Content="Buka berkas…" Click="MusicOpenFile_Click"
+                  Margin="8,0,0,0" Padding="12,4" />
+        </StackPanel>
+        <Grid Grid.Row="1">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <ListBox x:Name="MusicList" Grid.Column="0"
+                   MouseDoubleClick="MusicList_DoubleClick" />
+          <Border Grid.Column="1" Margin="12,0,0,0" Width="360"
+                  Background="Black" CornerRadius="12">
+            <MediaElement x:Name="MusicPlayer" LoadedBehavior="Manual"
+                          UnloadedBehavior="Stop" Stretch="Uniform"
+                          MediaOpened="MusicPlayer_Opened"
+                          MediaEnded="MusicPlayer_Ended"
+                          MediaFailed="MusicPlayer_Failed" />
+          </Border>
+        </Grid>
+        <StackPanel Grid.Row="2" Margin="0,12,0,0">
+          <TextBlock x:Name="MusicNowPlaying" Text="Belum ada yang diputar"
+                     FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+          <Slider x:Name="MusicSeek" Minimum="0" Maximum="100" Value="0"
+                  Margin="0,6,0,2" ValueChanged="MusicSeek_Changed" />
+          <StackPanel Orientation="Horizontal">
+            <Button Content="&#xE892;" Style="{StaticResource MjrIconButton}"
+                    Click="MusicPrev_Click" ToolTip="Sebelumnya"
+                    AutomationProperties.Name="Sebelumnya" />
+            <Button x:Name="MusicPlayBtn" Content="&#xE768;"
+                    Style="{StaticResource MjrIconButton}"
+                    Click="MusicPlayPause_Click" ToolTip="Putar/Jeda"
+                    AutomationProperties.Name="Putar atau jeda" />
+            <Button Content="&#xE893;" Style="{StaticResource MjrIconButton}"
+                    Click="MusicNext_Click" ToolTip="Berikutnya"
+                    AutomationProperties.Name="Berikutnya" />
+            <Button Content="&#xE71A;" Style="{StaticResource MjrIconButton}"
+                    Click="MusicStop_Click" ToolTip="Berhenti"
+                    AutomationProperties.Name="Berhenti" />
+            <TextBlock x:Name="MusicTime" Text="0:00 / 0:00"
+                       VerticalAlignment="Center" Margin="12,0,0,0"
+                       Foreground="{DynamicResource MjrMuted}" />
+            <TextBlock Text="&#xE767;" FontFamily="{StaticResource MjrIconFont}"
+                       VerticalAlignment="Center" Margin="24,0,6,0" />
+            <Slider x:Name="MusicVolume" Minimum="0" Maximum="1" Value="0.8"
+                    Width="110" VerticalAlignment="Center"
+                    ValueChanged="MusicVolume_Changed" />
+          </StackPanel>
         </StackPanel>
       </Grid>
     </Grid>
+
+    <!-- Toast notifikasi (unduhan selesai dll.), kanan bawah -->
+    <StackPanel x:Name="ToastHost" Grid.Column="1" VerticalAlignment="Bottom"
+                HorizontalAlignment="Right" Margin="0,0,16,40" />
   </Grid>
 </Window>

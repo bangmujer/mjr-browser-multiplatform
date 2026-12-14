@@ -24,6 +24,8 @@ public partial class MainWindow : Window
     private readonly Queue<(string Scope, ForensicEvent Ev)> _bpQueue = new();
     private bool _bpDialogOpen;
     private string _lastMediaJson = string.Empty;
+    /// <summary>Job selesai yang sudah di-toast (v0.8.8).</summary>
+    private readonly HashSet<string> _toastedJobIds = new();
 
     private ChromiumWebBrowser ActiveBrowser => _activeTab!.Browser;
     private BrowserBridge ActiveBridge => _activeTab!.Bridge;
@@ -73,7 +75,17 @@ public partial class MainWindow : Window
         _downloads.Scheduler = DownloadScheduler.FromSettings(mjrSettings);
         _downloads.Load();
         _downloads.JobsChanged += () =>
-            Dispatcher.Invoke(() => { RefreshDownloads(); RefreshHistory(); });
+            Dispatcher.Invoke(() =>
+            {
+                RefreshDownloads();
+                RefreshHistory();
+                CheckDownloadToasts();
+            });
+        // Toast: job yang sudah selesai sebelum app dibuka tidak
+        // di-toast lagi.
+        foreach (var job in _downloads.Jobs)
+            if (job.Status == DownloadStatus.Completed)
+                _toastedJobIds.Add(job.Id);
         StartClipboardWatcher(mjrSettings);
         // Bagian 3b (aditif): penonton folder job ekstensi — kegagalannya
         // tidak boleh menggagalkan startup, jadi dibungkus try/catch.
@@ -117,12 +129,12 @@ public partial class MainWindow : Window
         HistoryPage.Visibility = tag == "History" ? Visibility.Visible : Visibility.Collapsed;
         AiPage.Visibility = tag == "Ai" ? Visibility.Visible : Visibility.Collapsed;
         ToolsPage.Visibility = tag == "Tools" ? Visibility.Visible : Visibility.Collapsed;
-        OtherPage.Visibility = tag == "Music" ? Visibility.Visible : Visibility.Collapsed;
+        MusicPage.Visibility = tag == "Music" ? Visibility.Visible : Visibility.Collapsed;
         if (tag == "History") RefreshHistory();
         if (tag == "Downloads") RefreshDownloads();
         if (tag == "Ai") RenderAiMessages();
         if (tag == "Tools") RefreshToolsPage();
-        OtherTitle.Text = tag == "Music" ? "Musik" : "";
+        if (tag == "Music") RefreshMusicLibrary();
     }
 
     /// <summary>Keadaan sidebar H1: 0 penuh, 1 rel ikon, 2 sembunyi.</summary>
@@ -330,8 +342,17 @@ public partial class MainWindow : Window
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry("Forensik halaman ini",
             () => Forensics_Click(this, new RoutedEventArgs())));
-        menu.Items.Add(MenuEntry("Pengaturan situs ini",
+        menu.Items.Add(MenuEntry("Pengaturan situs ini (shield)",
             () => SiteSettings_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MenuEntry("Kelola bookmark", ShowBookmarksManager));
+        menu.Items.Add(MenuEntry("Unduh semua gambar (ZIP)",
+            () => DownloadAllMediaZip(imagesOnly: true)));
+        menu.Items.Add(MenuEntry("Unduh semua media (ZIP)",
+            () => DownloadAllMediaZip(imagesOnly: false)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry("Laporan privasi", ShowPrivacyReport));
+        menu.Items.Add(MenuEntry("Cookie situs ini", ShowCookiesDialog));
+        menu.Items.Add(MenuEntry("Hapus data…", ShowClearDataDialog));
         menu.Items.Add(MenuEntry("DevTools\tF12", ToggleDevTools));
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry("Unduhan\tCtrl+J", () => ShowPage("Downloads")));
@@ -413,7 +434,915 @@ public partial class MainWindow : Window
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry("Tab baru", () => NewTab()));
+        menu.Items.Add(MenuEntry("Tutup semua tab", CloseAllTabs));
         ShowMenuUnder(TabOverviewButton, menu);
+    }
+
+    // --- Gap batch 1 (v0.8.8): toast, torrent, tab, clipboard, cache ---
+    private void CheckDownloadToasts()
+    {
+        foreach (var job in _downloads.Jobs)
+        {
+            if (job.Status != DownloadStatus.Completed) continue;
+            if (!_toastedJobIds.Add(job.Id)) continue;
+            if (MjrSettings.Load().DownloadToastEnabled)
+                ShowToast("Unduhan selesai", job.Title);
+        }
+    }
+
+    /// <summary>Toast dalam aplikasi kanan bawah (port iOS
+    /// notificationsEnabled); klik = buka halaman Unduh.</summary>
+    private void ShowToast(string title, string message)
+    {
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontWeight = FontWeights.SemiBold,
+        });
+        stack.Children.Add(new TextBlock
+        {
+            Text = message,
+            Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 300,
+        });
+        var toast = new Border
+        {
+            Child = stack,
+            Background = (System.Windows.Media.Brush)FindResource("MjrCard"),
+            BorderBrush = (System.Windows.Media.Brush)FindResource("MjrBorder"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 10, 14, 10),
+            Margin = new Thickness(0, 8, 0, 0),
+            Cursor = System.Windows.Input.Cursors.Hand,
+        };
+        toast.MouseLeftButtonUp += (_, _) =>
+        {
+            ToastHost.Children.Remove(toast);
+            ShowPage("Downloads");
+        };
+        ToastHost.Children.Add(toast);
+        var timer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(6),
+        };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            ToastHost.Children.Remove(toast);
+        };
+        timer.Start();
+    }
+
+    private void CloseAllTabs()
+    {
+        foreach (var tab in _tabs.ToList())
+        {
+            if (_tabs.Count <= 1) break;
+            CloseTab(tab);
+        }
+        if (_tabs.Count == 1) ShowStartPage(_tabs[0]);
+    }
+
+    private void AddFromClipboard_Click(object sender, RoutedEventArgs e)
+    {
+        string text;
+        try { text = Clipboard.GetText().Trim(); }
+        catch { text = string.Empty; }
+        if (text.Length == 0)
+        {
+            ResolveStatus.Text = "Clipboard kosong.";
+            return;
+        }
+        LinkInput.Text = text;
+        ResolveLink_Click(this, new RoutedEventArgs());
+    }
+
+    /// <summary>Dialog Add Torrent (port TorrentAddView iOS): tempel
+    /// magnet atau pilih file .torrent, lihat nama + tracker, antre.</summary>
+    private void ShowAddTorrentDialog()
+    {
+        var win = new Window
+        {
+            Title = "Add Torrent",
+            Width = 520,
+            Height = 340,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (System.Windows.Media.Brush)FindResource("MjrBackground"),
+        };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = "Magnet link:" });
+        var magnetBox = new TextBox { Margin = new Thickness(0, 4, 0, 8) };
+        panel.Children.Add(magnetBox);
+        var info = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"),
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        panel.Children.Add(info);
+        string? pendingMagnet = null;
+        string pendingTitle = "Torrent";
+
+        void PreviewMagnet(string magnet)
+        {
+            var parsed = TorrentClient.ParseMagnet(magnet);
+            if (parsed == null)
+            {
+                info.Text = "Magnet tidak valid (info hash tidak ditemukan).";
+                pendingMagnet = null;
+                return;
+            }
+            pendingMagnet = magnet;
+            pendingTitle = parsed.Value.Name ?? "Torrent";
+            info.Text = "Nama: " + pendingTitle
+                + "\nInfo hash: " + parsed.Value.InfoHashHex
+                + "\nTracker: " + (parsed.Value.Trackers.Count == 0
+                    ? "(tidak ada, DHT saja)"
+                    : string.Join(", ", parsed.Value.Trackers.Take(3)));
+        }
+
+        magnetBox.TextChanged += (_, _) =>
+        {
+            var t = magnetBox.Text.Trim();
+            if (t.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
+                PreviewMagnet(t);
+        };
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        var fileBtn = new Button { Content = "Pilih file .torrent…", Padding = new Thickness(12, 4, 12, 4) };
+        fileBtn.Click += (_, _) =>
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "File torrent (*.torrent)|*.torrent|Semua file (*.*)|*.*",
+            };
+            if (dlg.ShowDialog() != true) return;
+            try
+            {
+                var meta = TorrentClient.ParseTorrentBytes(File.ReadAllBytes(dlg.FileName));
+                var magnet = "magnet:?xt=urn:btih:" + meta.InfoHashHex
+                    + "&dn=" + Uri.EscapeDataString(meta.Name)
+                    + string.Concat(meta.Announce.Select(
+                        a => "&tr=" + Uri.EscapeDataString(a)));
+                magnetBox.Text = magnet;
+                pendingTitle = meta.Name;
+                info.Text = "Nama: " + meta.Name
+                    + "\nUkuran: " + DownloadEngine.FormatBytes(meta.TotalSize)
+                    + " • " + meta.Files.Count + " file"
+                    + "\nTracker: " + (meta.Announce.Count == 0
+                        ? "(tidak ada, DHT saja)"
+                        : string.Join(", ", meta.Announce.Take(3)));
+                pendingMagnet = magnet;
+            }
+            catch (Exception ex)
+            {
+                info.Text = "File .torrent tidak bisa dibaca: " + ex.Message;
+                pendingMagnet = null;
+            }
+        };
+        var addBtn = new Button
+        {
+            Content = "Tambah ke antrean",
+            Padding = new Thickness(16, 4, 16, 4),
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        addBtn.Click += (_, _) =>
+        {
+            var magnet = pendingMagnet ?? magnetBox.Text.Trim();
+            if (!magnet.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
+            {
+                info.Text = "Tempel magnet link atau pilih file .torrent dulu.";
+                return;
+            }
+            _downloads.Enqueue(pendingTitle, magnet, "", 0, "Torrent");
+            win.Close();
+            ShowPage("Downloads");
+        };
+        row.Children.Add(fileBtn);
+        row.Children.Add(addBtn);
+        panel.Children.Add(row);
+        win.Content = panel;
+        win.ShowDialog();
+    }
+
+    private static long DirectorySize(string path)
+    {
+        try
+        {
+            if (!Directory.Exists(path)) return 0;
+            return new DirectoryInfo(path)
+                .EnumerateFiles("*", SearchOption.AllDirectories)
+                .Sum(f => { try { return f.Length; } catch { return 0L; } });
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private void RefreshStorageInfo()
+    {
+        var cache = DirectorySize(CefProfileDir);
+        var downloads = DirectorySize(DownloadPaths.DownloadFolder);
+        string free;
+        try
+        {
+            var drive = new DriveInfo(Path.GetPathRoot(
+                DownloadPaths.DownloadFolder) ?? "C:\\");
+            free = DownloadEngine.FormatBytes(drive.AvailableFreeSpace);
+        }
+        catch
+        {
+            free = "?";
+        }
+        ToolsStorageInfo.Text =
+            "Cache browser: " + DownloadEngine.FormatBytes(cache)
+            + " • Folder unduhan: " + DownloadEngine.FormatBytes(downloads)
+            + " • Sisa disk: " + free;
+        ToolsToastCheck.IsChecked = MjrSettings.Load().DownloadToastEnabled;
+    }
+
+    private void ToolsClearCache_Click(object sender, RoutedEventArgs e)
+    {
+        // Cache CEF yang sedang dipakai terkunci; hapus yang bisa,
+        // laporkan yang terbebas. Cookie/login tidak disentuh
+        // (folder Cache + Code Cache + GPUCache saja).
+        long freed = 0;
+        foreach (var sub in new[] { "Cache", "Code Cache", "GPUCache" })
+        {
+            var dir = Path.Combine(CefProfileDir, sub);
+            if (!Directory.Exists(dir)) continue;
+            foreach (var file in Directory.EnumerateFiles(
+                dir, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    var len = new FileInfo(file).Length;
+                    File.Delete(file);
+                    freed += len;
+                }
+                catch { }
+            }
+        }
+        StatusText.Text = "Cache dibersihkan: "
+            + DownloadEngine.FormatBytes(freed) + " terbebas.";
+        RefreshStorageInfo();
+    }
+
+    private void ToolsToastCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        var s = MjrSettings.Load();
+        s.DownloadToastEnabled = ToolsToastCheck.IsChecked == true;
+        s.Save();
+    }
+
+    // --- Gap batch 2 (v0.8.8): bookmark, riwayat tab, unduh media ---
+    private static void RecordNavHistory(BrowserTab tab, string addr)
+    {
+        if (string.IsNullOrEmpty(addr) || addr == "about:blank") return;
+        if (tab.NavIndex >= 0 && tab.NavIndex < tab.NavHistory.Count
+            && tab.NavHistory[tab.NavIndex] == addr)
+            return;
+        // Navigasi mundur/maju bawaan CEF: alamat cocok dengan
+        // tetangga posisi sekarang = geser posisi, bukan entri baru.
+        if (tab.NavIndex > 0 && tab.NavHistory[tab.NavIndex - 1] == addr)
+        {
+            tab.NavIndex--;
+            return;
+        }
+        if (tab.NavIndex >= 0 && tab.NavIndex + 1 < tab.NavHistory.Count
+            && tab.NavHistory[tab.NavIndex + 1] == addr)
+        {
+            tab.NavIndex++;
+            return;
+        }
+        if (tab.NavIndex + 1 < tab.NavHistory.Count)
+            tab.NavHistory.RemoveRange(tab.NavIndex + 1,
+                tab.NavHistory.Count - tab.NavIndex - 1);
+        tab.NavHistory.Add(addr);
+        if (tab.NavHistory.Count > 100) tab.NavHistory.RemoveAt(0);
+        tab.NavIndex = tab.NavHistory.Count - 1;
+    }
+
+    private void BackButton_RightClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        => ShowNavHistoryMenu(BackButton, back: true);
+
+    private void ForwardButton_RightClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        => ShowNavHistoryMenu(ForwardButton, back: false);
+
+    /// <summary>Riwayat back/forward per tab (port BackForwardHistoryView
+    /// iOS): klik-kanan tombol kembali/maju.</summary>
+    private void ShowNavHistoryMenu(Button anchor, bool back)
+    {
+        var tab = _activeTab;
+        if (tab == null) return;
+        var menu = new ContextMenu();
+        var entries = back
+            ? Enumerable.Range(0, Math.Max(0, tab.NavIndex)).Reverse()
+            : Enumerable.Range(tab.NavIndex + 1,
+                Math.Max(0, tab.NavHistory.Count - tab.NavIndex - 1));
+        var any = false;
+        foreach (var i in entries.Take(15))
+        {
+            any = true;
+            var url = tab.NavHistory[i];
+            var idx = i;
+            menu.Items.Add(MenuEntry(url, () =>
+            {
+                tab.NavIndex = idx;
+                tab.Browser.Load(url);
+            }));
+        }
+        if (!any)
+            menu.Items.Add(new MenuItem
+            {
+                Header = back ? "Tidak ada riwayat mundur" : "Tidak ada riwayat maju",
+                IsEnabled = false,
+            });
+        ShowMenuUnder(anchor, menu);
+    }
+
+    /// <summary>Manajer bookmark (port BookmarksView iOS): cari, buka,
+    /// hapus, impor/ekspor HTML Netscape (Chrome/Safari/Firefox).</summary>
+    private void ShowBookmarksManager()
+    {
+        var win = new Window
+        {
+            Title = "Bookmark",
+            Width = 560,
+            Height = 520,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (System.Windows.Media.Brush)FindResource("MjrBackground"),
+        };
+        var root = new DockPanel { Margin = new Thickness(16) };
+        var search = new TextBox { Margin = new Thickness(0, 0, 0, 8) };
+        DockPanel.SetDock(search, Dock.Top);
+        root.Children.Add(search);
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        var list = new ListBox();
+        root.Children.Add(buttons);
+        root.Children.Add(list);
+
+        void Refresh()
+        {
+            var q = search.Text.Trim();
+            list.Items.Clear();
+            foreach (var b in MjrSettings.Load().Bookmarks)
+            {
+                if (q.Length > 0
+                    && !b.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    && !b.Url.Contains(q, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var stack = new StackPanel();
+                stack.Children.Add(new TextBlock { Text = b.Title });
+                stack.Children.Add(new TextBlock
+                {
+                    Text = b.Url,
+                    Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"),
+                    FontSize = 11,
+                });
+                list.Items.Add(new ListBoxItem { Content = stack, Tag = b });
+            }
+        }
+
+        search.TextChanged += (_, _) => Refresh();
+        list.MouseDoubleClick += (_, _) =>
+        {
+            if (list.SelectedItem is ListBoxItem { Tag: Bookmark b })
+            {
+                NewTab(b.Url);
+                win.Close();
+            }
+        };
+
+        var openBtn = new Button { Content = "Buka", Padding = new Thickness(14, 4, 14, 4) };
+        openBtn.Click += (_, _) =>
+        {
+            if (list.SelectedItem is ListBoxItem { Tag: Bookmark b })
+            {
+                NewTab(b.Url);
+                win.Close();
+            }
+        };
+        var delBtn = new Button
+        {
+            Content = "Hapus",
+            Padding = new Thickness(14, 4, 14, 4),
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        delBtn.Click += (_, _) =>
+        {
+            if (list.SelectedItem is ListBoxItem { Tag: Bookmark b })
+            {
+                var s = MjrSettings.Load();
+                s.Bookmarks.RemoveAll(x => x.Id == b.Id);
+                s.Save();
+                Refresh();
+            }
+        };
+        var importBtn = new Button
+        {
+            Content = "Impor HTML…",
+            Padding = new Thickness(14, 4, 14, 4),
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        importBtn.Click += (_, _) =>
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "Bookmark HTML (*.html;*.htm)|*.html;*.htm|Semua file (*.*)|*.*",
+            };
+            if (dlg.ShowDialog() != true) return;
+            try
+            {
+                var imported = BookmarkHtml.Parse(File.ReadAllText(dlg.FileName));
+                var s = MjrSettings.Load();
+                var added = 0;
+                foreach (var b in imported)
+                {
+                    if (s.Bookmarks.Any(x => x.Url == b.Url)) continue;
+                    s.Bookmarks.Add(b);
+                    added++;
+                }
+                s.Save();
+                Refresh();
+                StatusText.Text = added + " bookmark diimpor ("
+                    + (imported.Count - added) + " duplikat dilewati).";
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = "Impor bookmark gagal: " + ex.Message;
+            }
+        };
+        var exportBtn = new Button
+        {
+            Content = "Ekspor HTML…",
+            Padding = new Thickness(14, 4, 14, 4),
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        exportBtn.Click += (_, _) =>
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Bookmark HTML (*.html)|*.html",
+                FileName = "mjr-bookmarks.html",
+            };
+            if (dlg.ShowDialog() != true) return;
+            File.WriteAllText(dlg.FileName,
+                BookmarkHtml.Build(MjrSettings.Load().Bookmarks));
+            StatusText.Text = "Bookmark diekspor.";
+        };
+        buttons.Children.Add(openBtn);
+        buttons.Children.Add(delBtn);
+        buttons.Children.Add(importBtn);
+        buttons.Children.Add(exportBtn);
+        Refresh();
+        win.Content = root;
+        win.ShowDialog();
+    }
+
+    /// <summary>Unduh semua gambar/media halaman jadi satu ZIP (port
+    /// iOS). Maks 100 berkas; yang gagal dilewati dan dihitung.</summary>
+    private async void DownloadAllMediaZip(bool imagesOnly)
+    {
+        var tab = _activeTab;
+        if (tab == null || string.IsNullOrEmpty(tab.Browser.Address)) return;
+        var js = imagesOnly
+            ? "JSON.stringify([...new Set([...document.images].map(i=>i.currentSrc||i.src).filter(u=>u&&u.startsWith('http')))])"
+            : "JSON.stringify([...new Set([...document.querySelectorAll('img,video,audio,source')].map(e=>e.currentSrc||e.src).filter(u=>u&&u.startsWith('http')))])";
+        string json;
+        try
+        {
+            var result = await tab.Browser.GetMainFrame()
+                .EvaluateScriptAsync(js);
+            json = result.Result?.ToString() ?? "[]";
+        }
+        catch
+        {
+            StatusText.Text = "Tidak bisa membaca media halaman ini.";
+            return;
+        }
+        List<string> urls;
+        try
+        {
+            urls = System.Text.Json.JsonSerializer
+                .Deserialize<List<string>>(json) ?? [];
+        }
+        catch
+        {
+            urls = [];
+        }
+        if (urls.Count == 0)
+        {
+            StatusText.Text = imagesOnly
+                ? "Tidak ada gambar di halaman ini."
+                : "Tidak ada media di halaman ini.";
+            return;
+        }
+        urls = urls.Take(100).ToList();
+        var host = SiteSettingsStore.HostOf(tab.Browser.Address) ?? "halaman";
+        var zipName = DownloadPaths.UniqueTargetPath(
+            (imagesOnly ? "gambar-" : "media-") + host + ".zip");
+        StatusText.Text = "Mengunduh " + urls.Count + " berkas…";
+        var ok = 0;
+        var fail = 0;
+        try
+        {
+            using var http = new System.Net.Http.HttpClient
+            {
+                Timeout = TimeSpan.FromSeconds(30),
+            };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd(DefaultDesktopUa);
+            using var zip = System.IO.Compression.ZipFile.Open(
+                zipName, System.IO.Compression.ZipArchiveMode.Create);
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var url in urls)
+            {
+                try
+                {
+                    var bytes = await http.GetByteArrayAsync(url);
+                    var name = Path.GetFileName(new Uri(url).AbsolutePath);
+                    if (string.IsNullOrWhiteSpace(name)) name = "berkas";
+                    var baseName = name;
+                    var n = 1;
+                    while (!used.Add(name))
+                        name = Path.GetFileNameWithoutExtension(baseName)
+                            + "-" + (++n) + Path.GetExtension(baseName);
+                    var entry = zip.CreateEntry(name);
+                    await using var stream = entry.Open();
+                    await stream.WriteAsync(bytes);
+                    ok++;
+                }
+                catch
+                {
+                    fail++;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "ZIP media gagal: " + ex.Message;
+            return;
+        }
+        StatusText.Text = "ZIP tersimpan: " + Path.GetFileName(zipName)
+            + " (" + ok + " berkas" + (fail > 0 ? ", " + fail + " gagal" : "") + ").";
+        if (MjrSettings.Load().DownloadToastEnabled)
+            ShowToast("ZIP media selesai", Path.GetFileName(zipName));
+    }
+
+    // --- Gap batch 3 (v0.8.8): privasi, cookie, hapus data ---
+    /// <summary>Laporan privasi Activity Rings (port Opsi 7 iOS):
+    /// tiga cincin 7 hari — pelacak diblokir, situs dikunjungi,
+    /// host unik — dari BlockStatsStore + riwayat browser asli.
+    /// Blokir hanya terhitung saat mode Ketat nyala.</summary>
+    private void ShowPrivacyReport()
+    {
+        var blocked7 = BlockStatsStore.CountSince(7);
+        var blocked30 = BlockStatsStore.CountSince(30);
+        var history = BrowserHistoryStore.Load()
+            .Where(h => h.Date >= DateTime.UtcNow.AddDays(-7)).ToList();
+        var hosts = history
+            .Select(h => SiteSettingsStore.HostOf(h.Url))
+            .Where(h => h != null).Distinct().Count();
+
+        var win = new Window
+        {
+            Title = "Laporan Privasi",
+            Width = 480,
+            Height = 560,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (System.Windows.Media.Brush)FindResource("MjrBackground"),
+        };
+        var panel = new StackPanel { Margin = new Thickness(20) };
+
+        // Cincin konsentris: nilai diskalakan log supaya angka kecil
+        // tetap terlihat; label angka aslinya di samping.
+        var rings = new System.Windows.Controls.Canvas
+        {
+            Width = 190,
+            Height = 190,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        void Ring(double radius, double fraction, string color)
+        {
+            var bg = new System.Windows.Shapes.Ellipse
+            {
+                Width = radius * 2,
+                Height = radius * 2,
+                Stroke = (System.Windows.Media.Brush)FindResource("MjrBorder"),
+                StrokeThickness = 14,
+            };
+            System.Windows.Controls.Canvas.SetLeft(bg, 95 - radius);
+            System.Windows.Controls.Canvas.SetTop(bg, 95 - radius);
+            rings.Children.Add(bg);
+            var circumference = 2 * Math.PI * radius;
+            var arc = new System.Windows.Shapes.Ellipse
+            {
+                Width = radius * 2,
+                Height = radius * 2,
+                Stroke = (System.Windows.Media.Brush)
+                    new System.Windows.Media.BrushConverter()
+                        .ConvertFromString(color)!,
+                StrokeThickness = 14,
+                StrokeDashArray = new System.Windows.Media.DoubleCollection
+                {
+                    Math.Max(0.001, fraction) * circumference / 14.0,
+                    circumference / 14.0,
+                },
+                StrokeDashCap = System.Windows.Media.PenLineCap.Round,
+                RenderTransform = new System.Windows.Media.RotateTransform(
+                    -90, radius, radius),
+            };
+            System.Windows.Controls.Canvas.SetLeft(arc, 95 - radius);
+            System.Windows.Controls.Canvas.SetTop(arc, 95 - radius);
+            rings.Children.Add(arc);
+        }
+        double Frac(int v) => Math.Min(1.0, Math.Log10(v + 1) / 3.0);
+        Ring(88, Frac(blocked7), "#FA114F");
+        Ring(68, Frac(history.Count), "#A6FF00");
+        Ring(48, Frac(hosts), "#04C7DD");
+        panel.Children.Add(rings);
+
+        void Legend(string color, string label, int value)
+        {
+            var row = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 6, 0, 0),
+            };
+            row.Children.Add(new System.Windows.Shapes.Ellipse
+            {
+                Width = 12,
+                Height = 12,
+                Fill = (System.Windows.Media.Brush)
+                    new System.Windows.Media.BrushConverter()
+                        .ConvertFromString(color)!,
+                Margin = new Thickness(0, 2, 8, 0),
+            });
+            row.Children.Add(new TextBlock
+            {
+                Text = label + ": " + value,
+                FontWeight = FontWeights.SemiBold,
+            });
+            panel.Children.Add(row);
+        }
+        Legend("#FA114F", "Pelacak diblokir (7 hari)", blocked7);
+        Legend("#7BC800", "Situs dikunjungi (7 hari)", history.Count);
+        Legend("#04C7DD", "Host unik (7 hari)", hosts);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Pelacak diblokir 30 hari: " + blocked30
+                + ". Blokir hanya terhitung saat Perlindungan pelacakan "
+                + "Ketat nyala (Tools) — mode Standar tidak memblokir.",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"),
+            Margin = new Thickness(0, 12, 0, 0),
+        });
+        var top = BlockStatsStore.TopTrackers(30);
+        if (top.Count > 0)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = "Pelacak terbanyak (30 hari):",
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 12, 0, 4),
+            });
+            foreach (var (host, count) in top)
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "• " + host + " — " + count + "×",
+                });
+        }
+        var topSites = BlockStatsStore.TopSites(30);
+        if (topSites.Count > 0)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = "Situs dengan pelacak terbanyak (30 hari):",
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 12, 0, 4),
+            });
+            foreach (var (host, count) in topSites)
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "• " + host + " — " + count + "×",
+                });
+        }
+        win.Content = new ScrollViewer { Content = panel };
+        win.ShowDialog();
+    }
+
+    /// <summary>Cookie situs ini (port CookiesView iOS): daftar nama
+    /// + domain, hapus per cookie atau semua cookie situs ini.
+    /// Nilai cookie tidak ditampilkan.</summary>
+    private async void ShowCookiesDialog()
+    {
+        var url = _activeTab?.Browser.Address;
+        if (string.IsNullOrEmpty(url) || url == "about:blank")
+        {
+            StatusText.Text = "Buka dulu halaman web untuk melihat cookie.";
+            return;
+        }
+        var host = SiteSettingsStore.HostOf(url) ?? url;
+        List<CefSharp.Cookie> cookies;
+        try
+        {
+            cookies = await Cef.GetGlobalCookieManager()
+                .VisitUrlCookiesAsync(url, true);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Cookie tidak bisa dibaca: " + ex.Message;
+            return;
+        }
+        var win = new Window
+        {
+            Title = "Cookie — " + host,
+            Width = 520,
+            Height = 460,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (System.Windows.Media.Brush)FindResource("MjrBackground"),
+        };
+        var root = new DockPanel { Margin = new Thickness(16) };
+        var header = new TextBlock
+        {
+            Text = cookies.Count + " cookie untuk " + host
+                + " (nilai tidak ditampilkan).",
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        DockPanel.SetDock(header, Dock.Top);
+        root.Children.Add(header);
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        var list = new ListBox();
+        foreach (var c in cookies)
+        {
+            list.Items.Add(new ListBoxItem
+            {
+                Content = c.Name + "  •  " + c.Domain
+                    + (c.HttpOnly ? "  •  HttpOnly" : "")
+                    + (c.Secure ? "  •  Secure" : ""),
+                Tag = c,
+            });
+        }
+        root.Children.Add(buttons);
+        root.Children.Add(list);
+        var delBtn = new Button { Content = "Hapus cookie terpilih", Padding = new Thickness(14, 4, 14, 4) };
+        delBtn.Click += async (_, _) =>
+        {
+            if (list.SelectedItem is ListBoxItem { Tag: CefSharp.Cookie c })
+            {
+                await Cef.GetGlobalCookieManager()
+                    .DeleteCookiesAsync(url, c.Name);
+                list.Items.Remove(list.SelectedItem);
+                StatusText.Text = "Cookie " + c.Name + " dihapus.";
+            }
+        };
+        var delAllBtn = new Button
+        {
+            Content = "Hapus semua cookie situs ini",
+            Padding = new Thickness(14, 4, 14, 4),
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        delAllBtn.Click += async (_, _) =>
+        {
+            var n = await Cef.GetGlobalCookieManager()
+                .DeleteCookiesAsync(url, null);
+            list.Items.Clear();
+            StatusText.Text = n + " cookie " + host + " dihapus.";
+        };
+        buttons.Children.Add(delBtn);
+        buttons.Children.Add(delAllBtn);
+        win.Content = root;
+        win.ShowDialog();
+    }
+
+    /// <summary>Hapus data (port ClearDataView iOS): kategori dipilih
+    /// satu-satu, tidak ada yang terhapus tanpa centang.</summary>
+    private void ShowClearDataDialog()
+    {
+        var win = new Window
+        {
+            Title = "Hapus Data",
+            Width = 440,
+            Height = 420,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (System.Windows.Media.Brush)FindResource("MjrBackground"),
+        };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Pilih data yang dihapus. Tindakan ini tidak bisa dibatalkan.",
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 12),
+        });
+        var historyCheck = new CheckBox
+        {
+            Content = "Riwayat penjelajahan (" + BrowserHistoryStore.Load().Count + ")",
+            IsChecked = true,
+            Margin = new Thickness(0, 0, 0, 6),
+        };
+        var cookieCheck = new CheckBox
+        {
+            Content = "Semua cookie (keluar dari semua situs)",
+            Margin = new Thickness(0, 0, 0, 6),
+        };
+        var cacheCheck = new CheckBox
+        {
+            Content = "Cache browser",
+            IsChecked = true,
+            Margin = new Thickness(0, 0, 0, 6),
+        };
+        var readingCheck = new CheckBox
+        {
+            Content = "Daftar bacaan (" + ReadingListStore.Load().Count + ")",
+            Margin = new Thickness(0, 0, 0, 6),
+        };
+        var statsCheck = new CheckBox
+        {
+            Content = "Statistik blokir pelacak",
+            Margin = new Thickness(0, 0, 0, 6),
+        };
+        var bookmarkCheck = new CheckBox
+        {
+            Content = "Bookmark (" + MjrSettings.Load().Bookmarks.Count + ")",
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        panel.Children.Add(historyCheck);
+        panel.Children.Add(cookieCheck);
+        panel.Children.Add(cacheCheck);
+        panel.Children.Add(readingCheck);
+        panel.Children.Add(statsCheck);
+        panel.Children.Add(bookmarkCheck);
+        var clearBtn = new Button
+        {
+            Content = "Hapus yang dipilih",
+            Padding = new Thickness(16, 6, 16, 6),
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        clearBtn.Click += async (_, _) =>
+        {
+            var done = new List<string>();
+            if (historyCheck.IsChecked == true)
+            {
+                BrowserHistoryStore.Clear();
+                HistoryStore.Clear();
+                done.Add("riwayat");
+            }
+            if (cookieCheck.IsChecked == true)
+            {
+                var n = await Cef.GetGlobalCookieManager()
+                    .DeleteCookiesAsync(null, null);
+                done.Add(n + " cookie");
+            }
+            if (cacheCheck.IsChecked == true)
+            {
+                ToolsClearCache_Click(this, new RoutedEventArgs());
+                done.Add("cache");
+            }
+            if (readingCheck.IsChecked == true)
+            {
+                ReadingListStore.Save([]);
+                done.Add("daftar bacaan");
+            }
+            if (statsCheck.IsChecked == true)
+            {
+                BlockStatsStore.Clear();
+                done.Add("statistik blokir");
+            }
+            if (bookmarkCheck.IsChecked == true)
+            {
+                var s = MjrSettings.Load();
+                s.Bookmarks.Clear();
+                s.Save();
+                done.Add("bookmark");
+            }
+            win.Close();
+            StatusText.Text = done.Count == 0
+                ? "Tidak ada yang dipilih."
+                : "Terhapus: " + string.Join(", ", done) + ".";
+        };
+        panel.Children.Add(clearBtn);
+        win.Content = panel;
+        win.ShowDialog();
     }
     // --- Tab browser + buka-ulang tab (paritas v1.1.20) ---
     /// <summary>Tab baru; tanpa URL = tab halaman awal (v0.7.0, port iOS showsStartPage).
@@ -468,8 +1397,10 @@ public partial class MainWindow : Window
             Dispatcher.Invoke(() => StatusText.Text = msg);
         browser.AddressChanged += (_, e) => Dispatcher.Invoke(() =>
         {
+            var newAddr = e.NewValue as string ?? string.Empty;
+            RecordNavHistory(tab, newAddr);
             if (_activeTab != tab) return;
-            var addr = e.NewValue as string ?? string.Empty;
+            var addr = newAddr;
             _currentAddress = addr;
             UpdateAddressPill();
             // Navigasi baru membersihkan error muat sebelumnya (seperti iOS clearLoadError).
@@ -515,6 +1446,18 @@ public partial class MainWindow : Window
                 && tab.Browser.Address != "about:blank")
             {
                 tab.Browser.GetMainFrame()?.ExecuteJavaScriptAsync(_interceptRules.BuildPushScript());
+                // v0.8.8 freeze timer per situs: bersihkan interval
+                // lama + lumpuhkan timer baru di halaman ini.
+                var host = SiteSettingsStore.HostOf(tab.Browser.Address);
+                if (host != null && SiteSettingsStore.GetForHost(
+                        MjrSettings.Load().SiteSettings, host).FreezeTimers)
+                {
+                    tab.Browser.GetMainFrame()?.ExecuteJavaScriptAsync(
+                        "(function(){if(window.__mjrFrozen)return;window.__mjrFrozen=1;"
+                        + "for(var i=1;i<10000;i++){clearInterval(i);clearTimeout(i);}"
+                        + "window.setTimeout=function(){return 0;};"
+                        + "window.setInterval=function(){return 0;};})();");
+                }
             }
         });
         if (url != null) browser.Load(url);
@@ -742,6 +1685,16 @@ public partial class MainWindow : Window
                 Cursor = System.Windows.Input.Cursors.Hand,
                 ToolTip = tab.Browser.Address,
             };
+            var tabMenu = new ContextMenu();
+            tabMenu.Items.Add(MenuEntry("Duplikat tab", () =>
+            {
+                var addr = tab.Browser.Address;
+                NewTab(string.IsNullOrEmpty(addr) || addr == "about:blank"
+                    ? null : addr, tab.IsIncognito, tab.GroupId);
+            }));
+            tabMenu.Items.Add(MenuEntry("Tutup tab", () => CloseTab(tab)));
+            tabMenu.Items.Add(MenuEntry("Tutup semua tab", CloseAllTabs));
+            pill.ContextMenu = tabMenu;
             if (group != null)
             {
                 try
@@ -1791,6 +2744,9 @@ public partial class MainWindow : Window
             {
                 var path = item.FullName;
                 row.Children.Add(MakeJobButton("Buka", () => OpenPath(path)));
+                row.Children.Add(MakeJobButton("Edit", () => ShowTextEditor(path)));
+                row.Children.Add(MakeJobButton("Info", () => ShowFileInfo(path)));
+                row.Children.Add(MakeJobButton("ZIP", () => CompressToZip(path)));
                 row.Children.Add(MakeJobButton("Salin path", () => Clipboard.SetText(path)));
             }
             var target = item;
@@ -2670,6 +3626,8 @@ public partial class MainWindow : Window
                 win.Owner = this;
                 win.ShowDialog();
             }),
+            new("\uE896", "Add Torrent", "Tambah magnet link atau file .torrent ke antrean unduhan.", "Unduhan", null,
+                ShowAddTorrentDialog),
         };
     }
 
@@ -2800,6 +3758,7 @@ public partial class MainWindow : Window
         var count = HistoryStore.Load().Count;
         ToolsClearHistoryBtn.Content = "Hapus semua riwayat (" + count + ")";
         ToolsClearHistoryBtn.IsEnabled = count > 0;
+        RefreshStorageInfo();
         // v0.7.0: mesin pencari + seksi halaman awal.
         ToolsSearchEngineBox.SelectedIndex = Math.Max(0, Array.IndexOf(SearchEngine.All, s.SearchEngine));
         StartPageSectionsBox.Children.Clear();
@@ -2860,6 +3819,464 @@ public partial class MainWindow : Window
         HistoryStore.Clear();
         RefreshHistory();
         RefreshToolsPage();
+    }
+
+    // --- Gap batch 4a (v0.8.8): pemutar musik & video ---
+    private readonly List<string> _musicFiles = new();
+    private int _musicIndex = -1;
+    private bool _musicPlaying;
+    private bool _musicSeeking;
+    private System.Windows.Threading.DispatcherTimer? _musicTimer;
+
+    private static readonly string[] MusicExtensions =
+        [".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".wma",
+         ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi"];
+
+    private void RefreshMusicLibrary()
+    {
+        _musicFiles.Clear();
+        try
+        {
+            var dir = DownloadPaths.DownloadFolder;
+            if (Directory.Exists(dir))
+            {
+                _musicFiles.AddRange(Directory
+                    .EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+                    .Where(f => MusicExtensions.Contains(
+                        Path.GetExtension(f).ToLowerInvariant()))
+                    .OrderByDescending(f => File.GetLastWriteTime(f))
+                    .Take(500));
+            }
+        }
+        catch { }
+        MusicList.Items.Clear();
+        foreach (var f in _musicFiles)
+        {
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock
+            {
+                Text = Path.GetFileName(f),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = DownloadEngine.FormatBytes(new FileInfo(f).Length)
+                    + " • " + Path.GetExtension(f).TrimStart('.').ToUpperInvariant(),
+                Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"),
+                FontSize = 11,
+            });
+            MusicList.Items.Add(new ListBoxItem { Content = stack, Tag = f });
+        }
+        if (_musicFiles.Count == 0)
+            MusicNowPlaying.Text =
+                "Pustaka kosong — unduh audio/video dulu, atau Buka berkas.";
+    }
+
+    private void MusicRefresh_Click(object sender, RoutedEventArgs e)
+        => RefreshMusicLibrary();
+
+    private void MusicOpenFile_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = "Audio/Video|*.mp3;*.m4a;*.aac;*.wav;*.flac;*.ogg;*.wma;*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.avi|Semua file (*.*)|*.*",
+        };
+        if (dlg.ShowDialog() != true) return;
+        if (!_musicFiles.Contains(dlg.FileName))
+        {
+            _musicFiles.Insert(0, dlg.FileName);
+            RefreshMusicLibraryKeepSelection(dlg.FileName);
+        }
+        PlayMusicFile(dlg.FileName);
+    }
+
+    private void RefreshMusicLibraryKeepSelection(string keep)
+    {
+        var files = _musicFiles.ToList();
+        RefreshMusicLibrary();
+        foreach (var f in files)
+            if (!_musicFiles.Contains(f)) _musicFiles.Insert(0, f);
+        MusicList.Items.Clear();
+        foreach (var f in _musicFiles)
+            MusicList.Items.Add(new ListBoxItem
+            {
+                Content = Path.GetFileName(f),
+                Tag = f,
+            });
+    }
+
+    private void MusicList_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (MusicList.SelectedItem is ListBoxItem { Tag: string f })
+            PlayMusicFile(f);
+    }
+
+    private void PlayMusicFile(string path)
+    {
+        _musicIndex = _musicFiles.IndexOf(path);
+        MusicPlayer.Source = new Uri(path);
+        MusicPlayer.Volume = MusicVolume.Value;
+        MusicPlayer.Play();
+        _musicPlaying = true;
+        MusicPlayBtn.Content = "\uE769";
+        MusicNowPlaying.Text = Path.GetFileName(path);
+        _musicTimer ??= new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(500),
+        };
+        _musicTimer.Tick -= MusicTimer_Tick;
+        _musicTimer.Tick += MusicTimer_Tick;
+        _musicTimer.Start();
+    }
+
+    private void MusicTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!MusicPlayer.NaturalDuration.HasTimeSpan) return;
+        var total = MusicPlayer.NaturalDuration.TimeSpan;
+        var pos = MusicPlayer.Position;
+        MusicTime.Text = FormatTime(pos) + " / " + FormatTime(total);
+        if (!_musicSeeking && total.TotalSeconds > 0)
+            MusicSeek.Value = pos.TotalSeconds / total.TotalSeconds * 100;
+    }
+
+    private static string FormatTime(TimeSpan t) =>
+        t.TotalHours >= 1
+            ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}"
+            : $"{t.Minutes}:{t.Seconds:00}";
+
+    private void MusicPlayer_Opened(object sender, RoutedEventArgs e)
+        => MusicTimer_Tick(null, EventArgs.Empty);
+
+    private void MusicPlayer_Ended(object sender, RoutedEventArgs e)
+        => MusicNext_Click(this, new RoutedEventArgs());
+
+    private void MusicPlayer_Failed(object sender,
+        System.Windows.ExceptionRoutedEventArgs e)
+    {
+        _musicPlaying = false;
+        MusicPlayBtn.Content = "\uE768";
+        MusicNowPlaying.Text = "Tidak bisa memutar berkas ini: "
+            + (e.ErrorException?.Message ?? "format tidak didukung");
+    }
+
+    private void MusicPlayPause_Click(object sender, RoutedEventArgs e)
+    {
+        if (MusicPlayer.Source == null)
+        {
+            if (_musicFiles.Count > 0) PlayMusicFile(_musicFiles[0]);
+            return;
+        }
+        if (_musicPlaying)
+        {
+            MusicPlayer.Pause();
+            _musicPlaying = false;
+            MusicPlayBtn.Content = "\uE768";
+        }
+        else
+        {
+            MusicPlayer.Play();
+            _musicPlaying = true;
+            MusicPlayBtn.Content = "\uE769";
+        }
+    }
+
+    private void MusicStop_Click(object sender, RoutedEventArgs e)
+    {
+        MusicPlayer.Stop();
+        _musicPlaying = false;
+        MusicPlayBtn.Content = "\uE768";
+        MusicSeek.Value = 0;
+    }
+
+    private void MusicNext_Click(object sender, RoutedEventArgs e)
+    {
+        if (_musicFiles.Count == 0) return;
+        PlayMusicFile(_musicFiles[(_musicIndex + 1) % _musicFiles.Count]);
+    }
+
+    private void MusicPrev_Click(object sender, RoutedEventArgs e)
+    {
+        if (_musicFiles.Count == 0) return;
+        PlayMusicFile(_musicFiles[
+            (_musicIndex - 1 + _musicFiles.Count) % _musicFiles.Count]);
+    }
+
+    private void MusicSeek_Changed(object sender,
+        RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!MusicPlayer.NaturalDuration.HasTimeSpan) return;
+        // Hanya seek saat pengguna menggeser (bukan dari timer):
+        // timer menyetel nilai yang sama dengan posisi sekarang.
+        var total = MusicPlayer.NaturalDuration.TimeSpan;
+        var target = TimeSpan.FromSeconds(e.NewValue / 100 * total.TotalSeconds);
+        if (Math.Abs((target - MusicPlayer.Position).TotalSeconds) > 2)
+        {
+            _musicSeeking = true;
+            MusicPlayer.Position = target;
+            _musicSeeking = false;
+        }
+    }
+
+    private void MusicVolume_Changed(object sender,
+        RoutedPropertyChangedEventArgs<double> e)
+        => MusicPlayer.Volume = e.NewValue;
+
+    // --- Gap batch 4b (v0.8.8): editor File Saya ---
+    private void ShowTextEditor(string path)
+    {
+        var info = new FileInfo(path);
+        if (info.Length > 2 * 1024 * 1024)
+        {
+            StatusText.Text = "Berkas terlalu besar untuk editor teks (>2 MB).";
+            return;
+        }
+        string text;
+        try { text = File.ReadAllText(path); }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Tidak bisa membaca berkas: " + ex.Message;
+            return;
+        }
+        var win = new Window
+        {
+            Title = "Edit — " + Path.GetFileName(path),
+            Width = 760,
+            Height = 560,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (System.Windows.Media.Brush)FindResource("MjrBackground"),
+        };
+        var root = new DockPanel { Margin = new Thickness(12) };
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        var editor = new TextBox
+        {
+            Text = text,
+            AcceptsReturn = true,
+            AcceptsTab = true,
+            FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, monospace"),
+            FontSize = 13,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            TextWrapping = TextWrapping.NoWrap,
+        };
+        root.Children.Add(buttons);
+        root.Children.Add(editor);
+        var saveBtn = new Button { Content = "Simpan", Padding = new Thickness(16, 4, 16, 4) };
+        saveBtn.Click += (_, _) =>
+        {
+            try
+            {
+                File.WriteAllText(path, editor.Text);
+                StatusText.Text = Path.GetFileName(path) + " disimpan.";
+                win.Close();
+                RefreshMyFiles();
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = "Gagal menyimpan: " + ex.Message;
+            }
+        };
+        buttons.Children.Add(saveBtn);
+        win.Content = root;
+        win.ShowDialog();
+    }
+
+    private async void ShowFileInfo(string path)
+    {
+        var info = new FileInfo(path);
+        var sha = "menghitung…";
+        var win = new Window
+        {
+            Title = "Info — " + info.Name,
+            Width = 520,
+            Height = 300,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (System.Windows.Media.Brush)FindResource("MjrBackground"),
+        };
+        var label = new TextBlock
+        {
+            Margin = new Thickness(16),
+            TextWrapping = TextWrapping.Wrap,
+            Text = "Nama: " + info.Name
+                + "\nUkuran: " + DownloadEngine.FormatBytes(info.Length)
+                + " (" + info.Length + " byte)"
+                + "\nDiubah: " + info.LastWriteTime.ToString("dd MMM yyyy HH:mm:ss")
+                + "\nPath: " + path
+                + "\nSHA-256: " + sha,
+        };
+        win.Content = label;
+        win.Show();
+        try
+        {
+            await using var stream = File.OpenRead(path);
+            var hash = await System.Security.Cryptography.SHA256.HashDataAsync(stream);
+            sha = Convert.ToHexString(hash).ToLowerInvariant();
+        }
+        catch (Exception ex)
+        {
+            sha = "gagal: " + ex.Message;
+        }
+        label.Text = "Nama: " + info.Name
+            + "\nUkuran: " + DownloadEngine.FormatBytes(info.Length)
+            + " (" + info.Length + " byte)"
+            + "\nDiubah: " + info.LastWriteTime.ToString("dd MMM yyyy HH:mm:ss")
+            + "\nPath: " + path
+            + "\nSHA-256: " + sha;
+    }
+
+    private void CompressToZip(string path)
+    {
+        var zipPath = DownloadPaths.UniqueTargetPath(
+            Path.GetFileNameWithoutExtension(path) + ".zip");
+        try
+        {
+            using var zip = System.IO.Compression.ZipFile.Open(
+                zipPath, System.IO.Compression.ZipArchiveMode.Create);
+            System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(
+                zip, path, Path.GetFileName(path));
+            StatusText.Text = "ZIP dibuat: " + Path.GetFileName(zipPath);
+            RefreshMyFiles();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Kompres ZIP gagal: " + ex.Message;
+        }
+    }
+
+    private void MyFilesNewFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var name = "Folder baru";
+        var target = Path.Combine(_myFilesDir, name);
+        var n = 1;
+        while (Directory.Exists(target) || File.Exists(target))
+            target = Path.Combine(_myFilesDir, name + " (" + (++n) + ")");
+        try
+        {
+            Directory.CreateDirectory(target);
+            RefreshMyFiles();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Gagal membuat folder: " + ex.Message;
+        }
+    }
+
+    private void MyFilesImport_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = "Semua file (*.*)|*.*",
+            Multiselect = true,
+        };
+        if (dlg.ShowDialog() != true) return;
+        var copied = 0;
+        foreach (var src in dlg.FileNames)
+        {
+            try
+            {
+                var dest = Path.Combine(_myFilesDir, Path.GetFileName(src));
+                var n = 1;
+                while (File.Exists(dest))
+                    dest = Path.Combine(_myFilesDir,
+                        Path.GetFileNameWithoutExtension(src) + " (" + (++n) + ")"
+                        + Path.GetExtension(src));
+                File.Copy(src, dest);
+                copied++;
+            }
+            catch { }
+        }
+        StatusText.Text = copied + " berkas diimpor.";
+        RefreshMyFiles();
+    }
+
+    private void MyFilesLargest_Click(object sender, RoutedEventArgs e)
+    {
+        var root = DownloadPaths.DownloadFolder;
+        List<FileInfo> files;
+        try
+        {
+            files = new DirectoryInfo(root)
+                .EnumerateFiles("*", SearchOption.AllDirectories)
+                .OrderByDescending(f => f.Length)
+                .Take(20).ToList();
+        }
+        catch
+        {
+            files = [];
+        }
+        ShowTextListDialog("Berkas terbesar",
+            files.Select(f => DownloadEngine.FormatBytes(f.Length)
+                + "  •  " + Path.GetRelativePath(root, f.FullName)));
+    }
+
+    private async void MyFilesDuplicates_Click(object sender, RoutedEventArgs e)
+    {
+        StatusText.Text = "Mencari duplikat…";
+        var root = DownloadPaths.DownloadFolder;
+        var lines = await Task.Run(() =>
+        {
+            var result = new List<string>();
+            try
+            {
+                var bySize = new DirectoryInfo(root)
+                    .EnumerateFiles("*", SearchOption.AllDirectories)
+                    .Where(f => f.Length > 0)
+                    .GroupBy(f => f.Length)
+                    .Where(g => g.Count() > 1);
+                foreach (var group in bySize)
+                {
+                    var byHash = new Dictionary<string, List<FileInfo>>();
+                    foreach (var f in group)
+                    {
+                        try
+                        {
+                            using var stream = File.OpenRead(f.FullName);
+                            var hash = Convert.ToHexString(
+                                System.Security.Cryptography.SHA256.HashData(stream));
+                            if (!byHash.TryGetValue(hash, out var list))
+                                byHash[hash] = list = new List<FileInfo>();
+                            list.Add(f);
+                        }
+                        catch { }
+                    }
+                    foreach (var dup in byHash.Values.Where(v => v.Count > 1))
+                    {
+                        result.Add(DownloadEngine.FormatBytes(dup[0].Length)
+                            + " × " + dup.Count + ":");
+                        foreach (var f in dup)
+                            result.Add("    " + Path.GetRelativePath(root, f.FullName));
+                    }
+                }
+            }
+            catch { }
+            return result;
+        });
+        StatusText.Text = string.Empty;
+        ShowTextListDialog("Duplikat (isi identik)",
+            lines.Count > 0 ? lines : ["Tidak ada duplikat."]);
+    }
+
+    private void ShowTextListDialog(string title, IEnumerable<string> lines)
+    {
+        var win = new Window
+        {
+            Title = title,
+            Width = 640,
+            Height = 480,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (System.Windows.Media.Brush)FindResource("MjrBackground"),
+        };
+        var list = new ListBox { Margin = new Thickness(12) };
+        foreach (var line in lines) list.Items.Add(line);
+        win.Content = list;
+        win.ShowDialog();
     }
 
     protected override void OnClosed(EventArgs e)

@@ -85,6 +85,15 @@ public sealed class BrowserBridge
 
     private void OnLogMessage(string message)
     {
+        // v0.8.8 BlockStats: laporan blokir pelacak dari
+        // tracking-protection.js (hanya mode Ketat yang memblokir).
+        if (message.StartsWith("MJR_BLOCKSTAT|", StringComparison.Ordinal))
+        {
+            var parts = message.Split('|');
+            if (parts.Length == 3)
+                BlockStatsStore.Record(parts[1], parts[2]);
+            return;
+        }
         if (ForensicStore.Instance.RecordFromJson(message, Scope))
         {
             MjrDebug.Log("forensic recorded");
