@@ -10,7 +10,8 @@ public sealed record SavedTabRecord(
     string Url,
     string? GroupId,
     long LastUsedAtUnixMs,
-    bool IsIncognito = false);
+    bool IsIncognito = false,
+    bool IsPinned = false);
 
 /// <summary>Sesi tab tersimpan: daftar tab + id tab yang sedang aktif.</summary>
 public sealed record SavedTabSession(IReadOnlyList<SavedTabRecord> Tabs, string? ActiveTabId);
@@ -72,6 +73,7 @@ public static class TabStore
                 ["url"] = r.Url,
                 ["groupId"] = r.GroupId == null ? null : JsonValue.Create(r.GroupId),
                 ["lastUsedAt"] = r.LastUsedAtUnixMs,
+                ["pinned"] = r.IsPinned,
             });
         }
         var obj = new JsonObject
@@ -124,7 +126,8 @@ public static class TabStore
                 url,
                 groupId,
                 lastUsed,
-                IsIncognito: false));
+                IsIncognito: false,
+                IsPinned: o["pinned"]?.GetValue<bool>() ?? false));
         }
         return list;
     }

@@ -52,6 +52,18 @@ public sealed class MjrSettings
     /// Default rel ikon supaya konten web jadi pusat (syarat Ruslim:
     /// tidak terlalu full). Diingat antar-restart; Android mengabaikan.</summary>
     public int SidebarState { get; set; } = 1;
+    /// <summary>Bookmarks bar tampil (v0.8.13, Ctrl+Shift+O).</summary>
+    public bool ShowBookmarksBar { get; set; }
+    /// <summary>Penyedia DNS over HTTPS: off/google/cloudflare/quad9
+    /// (v0.8.13, argumen CEF saat start).</summary>
+    public string DohProvider { get; set; } = "off";
+    /// <summary>MJR Sync endpoint Worker Cloudflare (v0.8.13);
+    /// kosong = sync mati. Token per perangkat, bisa dicabut di Worker.</summary>
+    public string SyncEndpoint { get; set; } = "";
+    public string SyncToken { get; set; } = "";
+    public string SyncDeviceId { get; set; } = "";
+    public long SyncVersion { get; set; }
+    public long SyncLastUnixMs { get; set; }
 
     /// <summary>Toast saat unduhan selesai (v0.8.8, port iOS
     /// notificationsEnabled). Default nyala.</summary>
