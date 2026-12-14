@@ -32,7 +32,16 @@
     } catch (e) {}
     return false;
   }
+  function reportBlocked(url) {
+    try {
+      var tracker = new URL(String(url), location.href).hostname;
+      if (window.MjrLog && MjrLog.postMessage) {
+        MjrLog.postMessage('MJR_BLOCKSTAT|' + tracker + '|' + location.hostname);
+      }
+    } catch (e) {}
+  }
   function blocked(url) {
+    reportBlocked(url);
     var err = new Error('Blocked by MJR Browser tracking protection: ' + url);
     err.name = 'AbortError';
     return Promise.reject(err);
@@ -60,6 +69,7 @@
     var _send = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.send = function (body) {
       if (this.__mjrTrackerBlocked) {
+        reportBlocked(this.__mjrTrackerUrl);
         var x = this;
         try {
           setTimeout(function () {
@@ -78,7 +88,7 @@
     if (navigator.sendBeacon) {
       var _beacon = navigator.sendBeacon.bind(navigator);
       navigator.sendBeacon = function (url, data) {
-        if (isTracker(url)) return false;
+        if (isTracker(url)) { reportBlocked(url); return false; }
         return _beacon(url, data);
       };
     }
