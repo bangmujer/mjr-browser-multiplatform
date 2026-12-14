@@ -126,3 +126,5 @@ GPL-3.0 — see [LICENSE](LICENSE). Port of [MJR Browser (iOS)](https://github.c
 - Fitur Safari: Web Apps, Hide Distracting Items, Profil, Handoff MJR Sync, Ringkas AI, Mode Fokus, Sembunyikan IP (v0.8.14).
 
 - Halaman awal ala Safari: dashboard seksi + wallpaper, tanpa kolom pencarian besar (v0.8.16).
+
+- Strip tab compact ala Safari Tahoe dekat address pill (v0.8.17).
