@@ -61,6 +61,56 @@ public static class SearchEngine
 /// <summary>Satu bookmark / favorit halaman awal (port iOS BrowserBookmark).</summary>
 public sealed record Bookmark(string Id, string Title, string Url);
 
+/// <summary>Impor/ekspor bookmark format Netscape HTML (ekspor Chrome,
+/// Safari, Firefox) — v0.8.8 port impor bookmark iOS. Parser toleran:
+/// ambil semua &lt;A HREF="..."&gt;Judul&lt;/A&gt; http/https.</summary>
+public static class BookmarkHtml
+{
+    public static List<Bookmark> Parse(string html)
+    {
+        var result = new List<Bookmark>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rx = new System.Text.RegularExpressions.Regex(
+            "<A\\s+[^>]*HREF\\s*=\\s*\"([^\"]+)\"[^>]*>(.*?)</A>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase
+            | System.Text.RegularExpressions.RegexOptions.Singleline);
+        foreach (System.Text.RegularExpressions.Match m in rx.Matches(html))
+        {
+            var url = System.Net.WebUtility.HtmlDecode(m.Groups[1].Value.Trim());
+            if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!seen.Add(url)) continue;
+            var title = System.Net.WebUtility.HtmlDecode(
+                System.Text.RegularExpressions.Regex.Replace(
+                    m.Groups[2].Value, "<[^>]+>", "")).Trim();
+            if (title.Length == 0) title = url;
+            result.Add(new Bookmark(Guid.NewGuid().ToString(), title, url));
+        }
+        return result;
+    }
+
+    public static string Build(IEnumerable<Bookmark> bookmarks)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("<!DOCTYPE NETSCAPE-Bookmark-file-1>");
+        sb.AppendLine("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">");
+        sb.AppendLine("<TITLE>Bookmarks</TITLE>");
+        sb.AppendLine("<H1>Bookmarks</H1>");
+        sb.AppendLine("<DL><p>");
+        foreach (var b in bookmarks)
+        {
+            sb.Append("    <DT><A HREF=\"")
+              .Append(System.Net.WebUtility.HtmlEncode(b.Url))
+              .Append("\">")
+              .Append(System.Net.WebUtility.HtmlEncode(b.Title))
+              .AppendLine("</A>");
+        }
+        sb.AppendLine("</DL><p>");
+        return sb.ToString();
+    }
+}
+
 /// <summary>Konfigurasi satu seksi halaman awal (port iOS StartPageSectionConfig).</summary>
 public sealed record StartPageSectionConfig(string Id, bool Visible = true)
 {

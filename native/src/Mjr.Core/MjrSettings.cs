@@ -49,8 +49,13 @@ public sealed class MjrSettings
 
     /// <summary>Keadaan sidebar desktop (v0.8.7 redesign H1):
     /// 0 = penuh, 1 = rel ikon saja, 2 = sembunyi total.
-    /// Diingat antar-restart; Android mengabaikan.</summary>
-    public int SidebarState { get; set; }
+    /// Default rel ikon supaya konten web jadi pusat (syarat Ruslim:
+    /// tidak terlalu full). Diingat antar-restart; Android mengabaikan.</summary>
+    public int SidebarState { get; set; } = 1;
+
+    /// <summary>Toast saat unduhan selesai (v0.8.8, port iOS
+    /// notificationsEnabled). Default nyala.</summary>
+    public bool DownloadToastEnabled { get; set; } = true;
 
     /// <summary>HTTPS-Only (ronde 2 F6a, default mati = perilaku lama): naikkan navigasi http -&gt; https di titik masuk navigasi; localhost/LAN/IP privat + daftar pengecualian tidak dinaikkan.</summary>
     public bool HttpsOnlyEnabled { get; set; }

@@ -14,6 +14,11 @@ public sealed class SiteSetting
     public bool ImagesEnabled { get; set; } = true;
     public bool JavaScriptEnabled { get; set; } = true;
 
+    /// <summary>Bekukan timer halaman di situs ini (v0.8.8, port iOS
+    /// freeze timer per-site): setTimeout/setInterval baru tidak jalan,
+    /// interval lama dibersihkan saat halaman selesai dimuat.</summary>
+    public bool FreezeTimers { get; set; }
+
     /// <summary>Mode desktop = UA desktop (aturan iOS: desktop mode via UA).</summary>
     public bool DesktopMode => UserAgent == SiteUserAgent.Desktop;
 

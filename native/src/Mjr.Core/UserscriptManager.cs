@@ -26,6 +26,7 @@ public sealed class UserscriptManager
     public static readonly string[] BuiltinIds =
     {
         "lift.js", "gallery-unlock.js", "media-detector.js", "adblock.js",
+        "sponsored-feed.js",
         "timer-bypass.js", "terabox-cleanup.js", "terabox-share-button.js",
         "terabox-stream.js", "generic-stream.js", "forensic-recorder.js",
         "collect-offline-page.js", "auto-normal.js",
