@@ -64,6 +64,11 @@ public sealed class MjrSettings
     public string SyncDeviceId { get; set; } = "";
     public long SyncVersion { get; set; }
     public long SyncLastUnixMs { get; set; }
+    /// <summary>Hide Distracting Items: selector per host (v0.8.15).</summary>
+    public Dictionary<string, List<string>> HideRules { get; set; } = new();
+    public List<WebAppEntry> WebApps { get; set; } = new();
+    public List<string> Profiles { get; set; } = new() { "Pribadi", "Kerja" };
+    public bool HideIpEnabled { get; set; }
 
     /// <summary>Toast saat unduhan selesai (v0.8.8, port iOS
     /// notificationsEnabled). Default nyala.</summary>
@@ -226,3 +231,5 @@ public sealed class MjrSettings
         }
     }
 }
+
+public sealed record WebAppEntry(string Name, string Url);

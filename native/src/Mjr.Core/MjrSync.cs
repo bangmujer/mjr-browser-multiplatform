@@ -20,7 +20,9 @@ namespace Mjr.Core;
 public static class MjrSync
 {
     public static readonly string[] Collections =
-        { "bookmarks", "passwords", "history", "tabs", "settings", "readingList" };
+        { "bookmarks", "passwords", "history", "tabs", "settings", "reading-list" };
+    public const string DefaultEndpoint =
+        "https://mjr-sync.bangmujer20.workers.dev";
 
     public sealed record Envelope(long Version, long UpdatedAtUnixMs,
         string DeviceId, string CiphertextBase64, string SaltBase64);
@@ -59,44 +61,87 @@ public static class MjrSync
         remoteVersion > localVersion
         || (remoteVersion == localVersion && remoteUpdatedMs > localUpdatedMs);
 
+    /// <summary>Blob biner produksi: salt16 + AES-GCM(nonce12+ct+tag16).</summary>
+    public static byte[] EncryptBlob(string plaintextJson, string passphrase)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var key = Rfc2898DeriveBytes.Pbkdf2(passphrase, salt, 210_000,
+            HashAlgorithmName.SHA256, 32);
+        var sealed_ = BackupCrypto.SealAesGcm(
+            Encoding.UTF8.GetBytes(plaintextJson), key);
+        return salt.Concat(sealed_).ToArray();
+    }
+
+    public static string DecryptBlob(byte[] blob, string passphrase)
+    {
+        var salt = blob[..16];
+        var key = Rfc2898DeriveBytes.Pbkdf2(passphrase, salt, 210_000,
+            HashAlgorithmName.SHA256, 32);
+        return Encoding.UTF8.GetString(
+            BackupCrypto.OpenAesGcm(blob[16..], key));
+    }
+
+    /// <summary>Client API Worker produksi (mjr-sync.bangmujer20.workers.dev):
+    /// POST /pair, GET/PUT /sync/:collection body biner,
+    /// Authorization Bearer, X-MJR-Base-Version, konflik 409.</summary>
     public sealed class Client
     {
         private readonly HttpClient _http = new();
         public required string Endpoint { get; init; }
-        public required string Token { get; init; }
+        public string Token { get; set; } = "";
         public required string Passphrase { get; init; }
-        public required string DeviceId { get; init; }
+
+        public async Task<(string DeviceId, string Token)> PairAsync(
+            string deviceName, CancellationToken ct = default)
+        {
+            using var resp = await _http.PostAsync(
+                Endpoint.TrimEnd('/') + "/pair",
+                new StringContent(JsonSerializer.Serialize(
+                    new { deviceName }), Encoding.UTF8, "application/json"), ct);
+            resp.EnsureSuccessStatusCode();
+            var doc = JsonDocument.Parse(
+                await resp.Content.ReadAsStringAsync(ct));
+            Token = doc.RootElement.GetProperty("token").GetString() ?? "";
+            return (doc.RootElement.GetProperty("deviceId").GetString() ?? "",
+                Token);
+        }
 
         private HttpRequestMessage Req(HttpMethod method, string path)
         {
             var r = new HttpRequestMessage(method,
                 Endpoint.TrimEnd('/') + path);
-            r.Headers.Add("X-Sync-Token", Token);
-            r.Headers.Add("X-Sync-Device", DeviceId);
+            r.Headers.Add("Authorization", "Bearer " + Token);
             return r;
         }
 
-        public async Task PushAsync(string collection, string plaintextJson,
-            long version, CancellationToken ct = default)
+        /// <summary>Push; false = konflik 409 (tarik dulu lalu gabung).</summary>
+        public async Task<bool> PushAsync(string collection,
+            string plaintextJson, long baseVersion,
+            CancellationToken ct = default)
         {
-            var body = Encrypt(plaintextJson, Passphrase, version, DeviceId);
-            using var req = Req(HttpMethod.Put, "/v1/collections/" + collection);
-            req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+            using var req = Req(HttpMethod.Put, "/sync/" + collection);
+            req.Headers.Add("X-MJR-Base-Version", baseVersion.ToString());
+            req.Content = new ByteArrayContent(
+                EncryptBlob(plaintextJson, Passphrase));
             using var resp = await _http.SendAsync(req, ct);
+            if (resp.StatusCode == System.Net.HttpStatusCode.Conflict)
+                return false;
             resp.EnsureSuccessStatusCode();
+            return true;
         }
 
-        public async Task<(string Plaintext, long Version, long UpdatedMs)?>
-            PullAsync(string collection, CancellationToken ct = default)
+        public async Task<(string Plaintext, long Version)?> PullAsync(
+            string collection, CancellationToken ct = default)
         {
-            using var req = Req(HttpMethod.Get, "/v1/collections/" + collection);
+            using var req = Req(HttpMethod.Get, "/sync/" + collection);
             using var resp = await _http.SendAsync(req, ct);
             if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
                 return null;
             resp.EnsureSuccessStatusCode();
-            var (plain, env) = Decrypt(
-                await resp.Content.ReadAsStringAsync(ct), Passphrase);
-            return (plain, env.Version, env.UpdatedAtUnixMs);
+            var version = resp.Headers.TryGetValues("X-MJR-Version", out var v)
+                ? long.Parse(v.First()) : 0;
+            var blob = await resp.Content.ReadAsByteArrayAsync(ct);
+            return (DecryptBlob(blob, Passphrase), version);
         }
     }
 
@@ -107,7 +152,7 @@ public static class MjrSync
         return collection switch
         {
             "bookmarks" => JsonSerializer.Serialize(s.Bookmarks),
-            "readingList" => File.Exists(DownloadPaths.ReadingListFile) ? File.ReadAllText(DownloadPaths.ReadingListFile) : "[]",
+            "reading-list" => File.Exists(DownloadPaths.ReadingListFile) ? File.ReadAllText(DownloadPaths.ReadingListFile) : "[]",
             "settings" => JsonSerializer.Serialize(new
             {
                 s.UiLanguage, s.SidebarState, s.ShowBookmarksBar,
