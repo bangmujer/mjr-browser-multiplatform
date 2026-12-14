@@ -31,6 +31,7 @@ public static class BrowserScripts
         "media-detector.js",
         "adblock.js",
         "sponsored-feed.js",
+        "login-capture.js",
         "timer-bypass.js",
         "terabox-cleanup.js",
         "terabox-share-button.js",

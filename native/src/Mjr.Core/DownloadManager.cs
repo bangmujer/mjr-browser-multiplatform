@@ -80,7 +80,36 @@ public sealed class DownloadManager
     private readonly object _lock = new();
     private DateTime _lastNotify = DateTime.MinValue;
 
-    public int MaxConcurrent { get; set; } = 3;
+    public int MaxConcurrent { get; set; } = 5;
+
+    /// <summary>Batas kecepatan global semua job (0 = tanpa batas).</summary>
+    public SpeedLimiter Limiter { get; } = new();
+
+    /// <summary>Opsi unduhan lanjutan (diisi UI dari settings).</summary>
+    public DownloadOptions Options { get; set; } = new();
+
+    /// <summary>Byte per segmen job berjalan: (jobId, indeks, byte).</summary>
+    public event Action<string, int, long>? SegmentBytes;
+
+    private string? _segmentJobId;
+
+    public DownloadManager()
+    {
+        _engine.Limiter = Limiter;
+        _engine.SegmentBytes += (index, bytes) =>
+        {
+            if (_segmentJobId != null) SegmentBytes?.Invoke(_segmentJobId, index, bytes);
+        };
+    }
+
+    /// <summary>Terapkan opsi dari settings ke manager+engine.</summary>
+    public void ApplyOptions(DownloadOptions options)
+    {
+        Options = options;
+        MaxConcurrent = options.EffectiveMaxConcurrent();
+        Limiter.LimitKbps = options.SpeedLimitKbps;
+        if (options.FastMode) Connections = 60;
+    }
     public int Connections
     {
         get => _engine.Connections;
@@ -195,6 +224,7 @@ public sealed class DownloadManager
             MegaNodeId = megaNodeId,
             MegaKeyB64 = megaKeyB64,
         };
+        if (Options.StartPaused) job.Status = DownloadStatus.Paused;
         lock (_lock) Jobs.Insert(0, job);
         Save();
         Notify();
@@ -234,6 +264,7 @@ public sealed class DownloadManager
             UserAgent = context?.UserAgent,
             RequestContext = context,
         };
+        if (Options.StartPaused) job.Status = DownloadStatus.Paused;
         lock (_lock) Jobs.Insert(0, job);
         Save();
         Notify();
@@ -324,15 +355,20 @@ public sealed class DownloadManager
     private void Pump()
     {
         if (!Scheduler.IsWithinWindow(DateTime.Now)) return; // v0.6.0: di luar jadwal, antrean menunggu.
-        int running;
-        DownloadJob? next;
-        lock (_lock)
+        // v0.8.9: isi semua slot (RunAsync menandai Downloading
+        // sinkron sebelum await pertama, jadi loop aman).
+        while (true)
         {
-            running = Jobs.Count(j => j.Status == DownloadStatus.Downloading);
-            next = Jobs.FirstOrDefault(j => j.Status == DownloadStatus.Queued);
+            DownloadJob? next;
+            lock (_lock)
+            {
+                var running = Jobs.Count(j => j.Status == DownloadStatus.Downloading);
+                if (running >= MaxConcurrent) return;
+                next = Jobs.FirstOrDefault(j => j.Status == DownloadStatus.Queued);
+            }
+            if (next == null) return;
+            _ = RunAsync(next);
         }
-        if (running >= MaxConcurrent || next == null) return;
-        _ = RunAsync(next);
     }
 
     /// <summary>
@@ -358,6 +394,11 @@ public sealed class DownloadManager
             PlatformLabel = platformLabel, Quality = quality,
             MergeGroupId = groupId, MergeRole = "audio",
         };
+        if (Options.StartPaused)
+        {
+            video.Status = DownloadStatus.Paused;
+            audio.Status = DownloadStatus.Paused;
+        }
         lock (_lock) { Jobs.Insert(0, audio); Jobs.Insert(0, video); }
         Save();
         Notify();
@@ -400,6 +441,7 @@ public sealed class DownloadManager
     private async Task RunAsync(DownloadJob job)
     {
         job.Status = DownloadStatus.Downloading;
+        _segmentJobId = job.Id;
         job.Error = null;
         var cts = new CancellationTokenSource();
         _tokens[job.Id] = cts;

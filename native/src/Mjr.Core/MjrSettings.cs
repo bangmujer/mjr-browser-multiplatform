@@ -56,6 +56,25 @@ public sealed class MjrSettings
     /// <summary>Toast saat unduhan selesai (v0.8.8, port iOS
     /// notificationsEnabled). Default nyala.</summary>
     public bool DownloadToastEnabled { get; set; } = true;
+    /// <summary>PIN kunci kata sandi (PBKDF2; bukan Windows Hello —
+    /// Hello asli butuh proyeksi WinRT, belum aktif).</summary>
+    public string? PasswordsPinHash { get; set; }
+    public string? PasswordsPinSalt { get; set; }
+    /// <summary>Skala antarmuka 0.8-1.5 (chrome saja).</summary>
+    public double InterfaceScale { get; set; } = 1.0;
+    /// <summary>system | premium-dark | premium-light.</summary>
+    public string ThemeVariant { get; set; } = "system";
+    /// <summary>id/en/es/fr/de/ar — cakupan menu utama.</summary>
+    public string UiLanguage { get; set; } = "id";
+    /// <summary>Unduhan lanjutan (port iOS, v0.8.9).</summary>
+    public bool DownloadAutoResume { get; set; }
+    public bool DownloadStartPaused { get; set; }
+    public bool DownloadFastMode { get; set; }
+    public int DownloadMaxConcurrent { get; set; } = 5;
+    public long DownloadSpeedLimitKbps { get; set; }
+    public bool DownloadShutdownAfter { get; set; }
+    /// <summary>Host yang tidak pernah ditawari simpan login.</summary>
+    public List<string> PasswordNeverSaveHosts { get; set; } = new();
 
     /// <summary>HTTPS-Only (ronde 2 F6a, default mati = perilaku lama): naikkan navigasi http -&gt; https di titik masuk navigasi; localhost/LAN/IP privat + daftar pengecualian tidak dinaikkan.</summary>
     public bool HttpsOnlyEnabled { get; set; }

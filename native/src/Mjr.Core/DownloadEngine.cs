@@ -28,6 +28,12 @@ public sealed class DownloadEngine
 
     public event Action<long, long>? ProgressChanged; // downloaded, total
 
+    /// <summary>Batas kecepatan global (null/0 KB/s = tanpa batas).</summary>
+    public SpeedLimiter? Limiter { get; set; }
+
+    /// <summary>Byte masuk per segmen: (indeks segmen, byte chunk).</summary>
+    public event Action<int, long>? SegmentBytes;
+
     /// <summary>
     /// Probe ala Dart probeUrl: GET 1-byte Range — membuktikan dukungan Range
     /// SEKALIGUS ukuran total. -1 = ukuran tidak diketahui.
@@ -157,7 +163,7 @@ public sealed class DownloadEngine
                 var part = targetPath + $".part{i}";
                 partPaths[i] = part;
                 var s = start; var e = end; var p = part;
-                tasks[i] = DownloadSegmentWithContextAsync(url, p, s, e, OnSegmentBytes, ct, context);
+                var idx = i; tasks[i] = DownloadSegmentWithContextAsync(url, p, s, e, b => { OnSegmentBytes(b); SegmentBytes?.Invoke(idx, b); }, ct, context);
             }
             await Task.WhenAll(tasks);
         }
@@ -218,6 +224,7 @@ public sealed class DownloadEngine
             await file.WriteAsync(buffer.AsMemory(0, read), ct);
             received += read;
             progress?.Report((received, total));
+            if (Limiter != null) await Limiter.WaitAsync(read, ct);
         }
         progress?.Report((received, total > 0 ? total : received));
         ProgressChanged?.Invoke(received, total > 0 ? total : received);
@@ -260,6 +267,7 @@ public sealed class DownloadEngine
                 await file.WriteAsync(buffer.AsMemory(0, read), ct);
                 landed += read;
                 onBytes?.Invoke(read);
+                if (Limiter != null) await Limiter.WaitAsync(read, ct);
             }
             if (landed > 0 || attempt == 1) return;
         }
@@ -315,7 +323,7 @@ public sealed class DownloadEngine
                 var part = targetPath + $".part{i}";
                 partPaths[i] = part;
                 var s = start; var e = end; var p = part;
-                tasks[i] = DownloadSegmentAsync(url, p, s, e, OnSegmentBytes, ct);
+                var idx = i; tasks[i] = DownloadSegmentAsync(url, p, s, e, b => { OnSegmentBytes(b); SegmentBytes?.Invoke(idx, b); }, ct);
             }
             await Task.WhenAll(tasks);
         }
@@ -393,6 +401,7 @@ public sealed class DownloadEngine
                 await file.WriteAsync(buffer.AsMemory(0, read), ct);
                 landed += read;
                 onBytes?.Invoke(read);
+                if (Limiter != null) await Limiter.WaitAsync(read, ct);
             }
             if (landed > 0 || attempt == 1) return;
         }
