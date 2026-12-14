@@ -41,6 +41,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // v0.8.9 Agent E: skala antarmuka + RTL Arab.
+        InitMusicExt();
+        InterfaceScale.Apply(RootGrid, InterfaceScale.Load());
+        if (I18n.IsRtl) RootGrid.FlowDirection = FlowDirection.RightToLeft;
         // CefSharp butuh Cef.Initialize sekali sebelum browser dipakai.
         // Dipanggil di sini karena XAML membuat ChromiumWebBrowser saat load.
         var settings = new CefSettings
@@ -58,7 +62,7 @@ public partial class MainWindow : Window
         // v0.7.0 Batch F: ekstensi unpacked dimuat saat start lewat flag
         // --load-extension (CefSharp 156 tidak punya API LoadExtension).
         var unpacked = MjrSettings.Load().UnpackedExtensionPaths
-            .Where(p => Directory.Exists(Path.Combine(p, "manifest.json"))).ToList();
+            .Where(p => File.Exists(Path.Combine(p, "manifest.json"))).ToList();
         if (unpacked.Count > 0)
             settings.CefCommandLineArgs["load-extension"] = string.Join(",", unpacked);
         if (Cef.IsInitialized != true)
@@ -74,12 +78,14 @@ public partial class MainWindow : Window
         _downloads.Connections = mjrSettings.Connections;
         _downloads.Scheduler = DownloadScheduler.FromSettings(mjrSettings);
         _downloads.Load();
+        InitDownloadOptions(mjrSettings);
         _downloads.JobsChanged += () =>
             Dispatcher.Invoke(() =>
             {
                 RefreshDownloads();
                 RefreshHistory();
                 CheckDownloadToasts();
+                CheckShutdownAfter();
             });
         // Toast: job yang sudah selesai sebelum app dibuka tidak
         // di-toast lagi.
@@ -135,6 +141,7 @@ public partial class MainWindow : Window
         if (tag == "Ai") RenderAiMessages();
         if (tag == "Tools") RefreshToolsPage();
         if (tag == "Music") RefreshMusicLibrary();
+        OnPageChangedMusic(tag);
     }
 
     /// <summary>Keadaan sidebar H1: 0 penuh, 1 rel ikon, 2 sembunyi.</summary>
@@ -345,6 +352,16 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuEntry("Pengaturan situs ini (shield)",
             () => SiteSettings_Click(this, new RoutedEventArgs())));
         menu.Items.Add(MenuEntry("Kelola bookmark", ShowBookmarksManager));
+        menu.Items.Add(MenuEntry("QR halaman ini", ShowPageQr));
+        menu.Items.Add(MenuEntry("Bagikan sesi…", ShareSession));
+        menu.Items.Add(MenuEntry("Lihat source halaman", ShowPageSource));
+        menu.Items.Add(MenuEntry("Cari pengaturan…", ShowSettingsHub));
+        menu.Items.Add(MenuEntry(I18n.T("menu.pip"), async () =>
+        {
+            if (_activeTab == null) return;
+            var result = await PictureInPicture.ToggleAsync(_activeTab.Browser);
+            StatusText.Text = PictureInPicture.Describe(result);
+        }));
         menu.Items.Add(MenuEntry("Unduh semua gambar (ZIP)",
             () => DownloadAllMediaZip(imagesOnly: true)));
         menu.Items.Add(MenuEntry("Unduh semua media (ZIP)",
@@ -372,8 +389,9 @@ public partial class MainWindow : Window
         });
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry("Pengaturan", () => ShowPage("Tools")));
-        menu.Items.Add(MenuEntry("Kata sandi tersimpan", () =>
+        menu.Items.Add(MenuEntry("Kata sandi tersimpan", async () =>
         {
+            if (!await HelloGate.RequestUnlockAsync(this)) return;
             var win = new PasswordsWindow { Owner = this };
             win.ShowDialog();
         }));
@@ -417,26 +435,11 @@ public partial class MainWindow : Window
 
     /// <summary>Overview tab ala Safari/Chrome: daftar semua tab
     /// (+ grupnya), klik untuk pindah.</summary>
+    /// <summary>Overview tab grid (v0.8.9, port TabOverviewView iOS,
+    /// Agent C): kartu + pencarian + grup + tidak aktif 21 hari.
+    /// Implementasi di MainWindow.TabOverview.cs.</summary>
     private void TabOverview_Click(object sender, RoutedEventArgs e)
-    {
-        var menu = new ContextMenu();
-        var groups = MjrSettings.Load().TabGroups;
-        foreach (var tab in _tabs)
-        {
-            var t = tab;
-            var group = t.GroupId == null ? null
-                : groups.FirstOrDefault(g => g.Id == t.GroupId);
-            var label = (t == _activeTab ? "● " : "○ ")
-                + (t.IsIncognito ? "Incognito — " : "")
-                + t.Title
-                + (group == null ? "" : "  [" + group.Name + "]");
-            menu.Items.Add(MenuEntry(label, () => ActivateTab(t)));
-        }
-        menu.Items.Add(new Separator());
-        menu.Items.Add(MenuEntry("Tab baru", () => NewTab()));
-        menu.Items.Add(MenuEntry("Tutup semua tab", CloseAllTabs));
-        ShowMenuUnder(TabOverviewButton, menu);
-    }
+        => ShowTabOverviewDialog();
 
     // --- Gap batch 1 (v0.8.8): toast, torrent, tab, clipboard, cache ---
     private void CheckDownloadToasts()
@@ -1379,6 +1382,8 @@ public partial class MainWindow : Window
             Dispatcher.Invoke(() => StatusText.Text = "Share Terabox: " + json);
         bridge.DevToolsMessage += json => DevToolsStore.Instance.RecordFromJson(tab.Id.ToString(), json);
         bridge.MeterMessage += json => Dispatcher.Invoke(() => ShowMeterConfirmation(tab, json));
+        bridge.LoginSubmitted += sub =>
+            Dispatcher.Invoke(() => OnLoginSubmitted(tab, sub));
         bridge.LoadFinished += (url, status) => Dispatcher.Invoke(() =>
         {
             if (_activeTab != tab) { tab.PendingLoadError = status >= 400 ? LoadErrorInfo.ForHttpStatus(status, url) : null; return; }
@@ -2435,6 +2440,8 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(job.ExpectedChecksum))
             DownloadDetail.Children.Add(new TextBlock { Text = $"Checksum {job.ChecksumAlgorithm}: {job.ExpectedChecksum}", Foreground = System.Windows.Media.Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         DownloadDetail.Children.Add(new ProgressBar { Minimum = 0, Maximum = 1, Value = job.Progress, Height = 8, Margin = new Thickness(0, 8, 0, 8) });
+        if (BuildSegmentBar(job) is { } segmentBar)
+            DownloadDetail.Children.Add(segmentBar);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         if (job.Status == DownloadStatus.Downloading)
             buttons.Children.Add(MakeJobButton("Jeda", () => _downloads.Pause(job)));
@@ -2450,6 +2457,13 @@ public partial class MainWindow : Window
             if (job.Status == DownloadStatus.Completed && ArchiveExtractor.IsArchive(path))
                 buttons.Children.Add(MakeJobButton("Ekstrak di sini", () => ExtractArchive(job)));
         }
+        if (job.Status is DownloadStatus.Paused or DownloadStatus.Failed
+            or DownloadStatus.Completed)
+            buttons.Children.Add(MakeJobButton("Ulang dari awal",
+                () => RetryFromScratch(job)));
+        if (job.Status == DownloadStatus.Completed)
+            buttons.Children.Add(MakeJobButton("Gabung audio…",
+                () => MergeAudioFromDetail(job)));
         if (buttons.Children.Count > 0) DownloadDetail.Children.Add(buttons);
         var delBtn = MakeJobButton("Hapus", () => _downloads.Cancel(job));
         delBtn.Margin = new Thickness(0, 8, 0, 0);
@@ -2747,9 +2761,17 @@ public partial class MainWindow : Window
                 row.Children.Add(MakeJobButton("Edit", () => ShowTextEditor(path)));
                 row.Children.Add(MakeJobButton("Info", () => ShowFileInfo(path)));
                 row.Children.Add(MakeJobButton("ZIP", () => CompressToZip(path)));
+                if (MakeViewerButton(path) is { } viewerBtn)
+                    row.Children.Add(viewerBtn);
+                row.Children.Add(MakeJobButton("Buka sebagai…",
+                    () => ShowOpenAsDialog(path)));
+                row.Children.Add(MakeJobButton(
+                    FileFavorites.Contains(path) ? "★ Favorit" : "Favorit",
+                    () => ToggleFavorite(path)));
                 row.Children.Add(MakeJobButton("Salin path", () => Clipboard.SetText(path)));
             }
             var target = item;
+            row.Children.Add(MakeJobButton("Pindah…", () => MoveMyFile(target)));
             row.Children.Add(MakeJobButton("Hapus", () => DeleteMyFile(target)));
             MyFilesList.Children.Add(row);
         }
@@ -2757,18 +2779,12 @@ public partial class MainWindow : Window
 
     private void DeleteMyFile(FileSystemInfo item)
     {
-        var result = MessageBox.Show("Hapus " + item.Name + "?", "Hapus file",
-            MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        var result = MessageBox.Show(
+            "Pindah " + item.Name + " ke Baru Dihapus? Bisa dipulihkan dari sana.",
+            "Hapus file", MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (result != MessageBoxResult.Yes) return;
-        try
-        {
-            if (item is DirectoryInfo d) d.Delete(recursive: true);
-            else item.Delete();
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = "Gagal menghapus: " + ex.Message;
-        }
+        var error = RecentlyDeleted.MoveToTrash(item.FullName);
+        StatusText.Text = error ?? item.Name + " dipindah ke Baru Dihapus.";
         RefreshMyFiles();
     }
 
@@ -2866,6 +2882,7 @@ public partial class MainWindow : Window
         _aiSessions = AiSessionStore.Load();
         _aiCurrent = _aiSessions.Count > 0 ? _aiSessions[0] : NewAiSession(add: true);
         AiAgentCheck.IsChecked = MjrSettings.Load().AiAgentEnabled;
+        InitAiProjects();
         RefreshAiSessionBox();
         RenderAiMessages();
     }
@@ -2882,12 +2899,9 @@ public partial class MainWindow : Window
         return s;
     }
 
-    private void RefreshAiSessionBox()
-    {
-        AiSessionBox.ItemsSource = null;
-        AiSessionBox.ItemsSource = _aiSessions.Select(s => s.Title).ToList();
-        AiSessionBox.SelectedIndex = _aiCurrent == null ? -1 : _aiSessions.IndexOf(_aiCurrent);
-    }
+    // Sadar filter proyek (v0.8.9 Agent D): indeks ComboBox !=
+    // indeks _aiSessions saat filter aktif.
+    private void RefreshAiSessionBox() => RefreshAiSessionBoxFiltered();
 
     private void RenderAiMessages()
     {
@@ -3288,15 +3302,13 @@ public partial class MainWindow : Window
     }
 
     private void AiSessionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (AiSessionBox.SelectedIndex < 0 || AiSessionBox.SelectedIndex >= _aiSessions.Count) return;
-        _aiCurrent = _aiSessions[AiSessionBox.SelectedIndex];
-        RenderAiMessages();
-    }
+        => AiSessionBox_SelectionChangedFiltered();
 
     private async void AiNewSession_Click(object sender, RoutedEventArgs e)
     {
         _aiCurrent = NewAiSession(add: true);
+        AssignNewAiSessionToFilter(_aiCurrent);
+        RefreshAiProjectBox();
         RefreshAiSessionBox();
         RenderAiMessages();
         await PersistAiAsync();
@@ -3306,6 +3318,8 @@ public partial class MainWindow : Window
     {
         if (_aiCurrent == null) return;
         _aiSessions.RemoveAll(s => s.Id == _aiCurrent.Id);
+        _aiProjectStore.Prune(_aiSessions.Select(s => s.Id));
+        RefreshAiProjectBox();
         _aiCurrent = _aiSessions.Count > 0 ? _aiSessions[0] : null;
         RefreshAiSessionBox();
         RenderAiMessages();
@@ -3581,8 +3595,9 @@ public partial class MainWindow : Window
                 win.ShowDialog();
                 foreach (var t in _tabs) t.Bridge.RefreshInjectionScript();
             }),
-            new("\uE72E", "Kata Sandi", "Simpan + isi otomatis di browser.", "Privasi", null, () =>
+            new("\uE72E", "Kata Sandi", "Simpan + isi otomatis di browser.", "Privasi", null, async () =>
             {
+                if (!await HelloGate.RequestUnlockAsync(this)) return;
                 var win = new PasswordsWindow();
                 win.Owner = this;
                 win.ShowDialog();
@@ -3603,6 +3618,12 @@ public partial class MainWindow : Window
             {
                 var win = new ExtensionsWindow(CefProfileDir, () =>
                     _activeTab?.Browser.GetBrowser().GetHost().RequestContext);
+                win.Owner = this;
+                win.ShowDialog();
+            }),
+            new("\uE8B7", "Impor Ekstensi", "Pasang ekstensi dari berkas .zip, .crx, atau folder.", "Browser", null, () =>
+            {
+                var win = new ExtensionImportWindow();
                 win.Owner = this;
                 win.ShowDialog();
             }),
@@ -3749,6 +3770,48 @@ public partial class MainWindow : Window
         LinkInput.Focus();
     }
 
+    private static void SelectComboTag(ComboBox box, string tag)
+    {
+        foreach (var item in box.Items)
+            if (item is ComboBoxItem { Tag: string t } && t == tag)
+            {
+                box.SelectedItem = item;
+                return;
+            }
+    }
+
+    private void ToolsScaleSlider_Changed(object sender,
+        RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        var scale = InterfaceScale.Clamp(e.NewValue / 100.0);
+        ToolsScaleLabel.Text = $"{scale * 100:0}%";
+        InterfaceScale.Apply(RootGrid, scale);
+        InterfaceScale.Save(scale);
+    }
+
+    private void ToolsThemeBox_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (ToolsThemeBox.SelectedItem is ComboBoxItem { Tag: string tag })
+        {
+            if (tag == "system") ThemeManager.Apply(ThemeManager.IsDark);
+            PremiumTheme.SetVariant(tag);
+        }
+    }
+
+    private void ToolsLangBox_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (ToolsLangBox.SelectedItem is ComboBoxItem { Tag: string tag })
+        {
+            I18n.SetLanguage(tag);
+            RootGrid.FlowDirection = I18n.IsRtl
+                ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            StatusText.Text = "Bahasa diubah; berlaku penuh sesudah restart.";
+        }
+    }
+
     private void RefreshToolsPage()
     {
         var s = MjrSettings.Load();
@@ -3759,6 +3822,17 @@ public partial class MainWindow : Window
         ToolsClearHistoryBtn.Content = "Hapus semua riwayat (" + count + ")";
         ToolsClearHistoryBtn.IsEnabled = count > 0;
         RefreshStorageInfo();
+        // v0.8.9 Agent E: tampilan.
+        ToolsScaleSlider.Value = InterfaceScale.Load() * 100;
+        ToolsScaleLabel.Text = $"{InterfaceScale.Load() * 100:0}%";
+        SelectComboTag(ToolsThemeBox, PremiumTheme.Current);
+        SelectComboTag(ToolsLangBox, I18n.Current);
+        ToolsDlAutoResume.IsChecked = s.DownloadAutoResume;
+        ToolsDlStartPaused.IsChecked = s.DownloadStartPaused;
+        ToolsDlFastMode.IsChecked = s.DownloadFastMode;
+        ToolsDlShutdown.IsChecked = s.DownloadShutdownAfter;
+        ToolsDlMaxBox.Text = s.DownloadMaxConcurrent.ToString();
+        ToolsDlSpeedBox.Text = s.DownloadSpeedLimitKbps.ToString();
         // v0.7.0: mesin pencari + seksi halaman awal.
         ToolsSearchEngineBox.SelectedIndex = Math.Max(0, Array.IndexOf(SearchEngine.All, s.SearchEngine));
         StartPageSectionsBox.Children.Clear();
@@ -3865,7 +3939,11 @@ public partial class MainWindow : Window
                 Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"),
                 FontSize = 11,
             });
-            MusicList.Items.Add(new ListBoxItem { Content = stack, Tag = f });
+            MusicList.Items.Add(new ListBoxItem
+            {
+                Content = stack, Tag = f,
+                ContextMenu = BuildMusicItemMenu(f),
+            });
         }
         if (_musicFiles.Count == 0)
             MusicNowPlaying.Text =
@@ -3927,6 +4005,7 @@ public partial class MainWindow : Window
         _musicTimer.Tick -= MusicTimer_Tick;
         _musicTimer.Tick += MusicTimer_Tick;
         _musicTimer.Start();
+        OnMusicStarted(path);
     }
 
     private void MusicTimer_Tick(object? sender, EventArgs e)
@@ -3948,7 +4027,7 @@ public partial class MainWindow : Window
         => MusicTimer_Tick(null, EventArgs.Empty);
 
     private void MusicPlayer_Ended(object sender, RoutedEventArgs e)
-        => MusicNext_Click(this, new RoutedEventArgs());
+        => MusicEndedExt();
 
     private void MusicPlayer_Failed(object sender,
         System.Windows.ExceptionRoutedEventArgs e)
@@ -3986,20 +4065,14 @@ public partial class MainWindow : Window
         _musicPlaying = false;
         MusicPlayBtn.Content = "\uE768";
         MusicSeek.Value = 0;
+        UpdateMiniPlayer();
     }
 
     private void MusicNext_Click(object sender, RoutedEventArgs e)
-    {
-        if (_musicFiles.Count == 0) return;
-        PlayMusicFile(_musicFiles[(_musicIndex + 1) % _musicFiles.Count]);
-    }
+        => MusicNextExt();
 
     private void MusicPrev_Click(object sender, RoutedEventArgs e)
-    {
-        if (_musicFiles.Count == 0) return;
-        PlayMusicFile(_musicFiles[
-            (_musicIndex - 1 + _musicFiles.Count) % _musicFiles.Count]);
-    }
+        => MusicPrevExt();
 
     private void MusicSeek_Changed(object sender,
         RoutedPropertyChangedEventArgs<double> e)

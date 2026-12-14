@@ -50,6 +50,7 @@ public partial class MainWindow : Window
         voiceBtn.Click += async (_, _) => await StartPageVoiceSearchAsync(voiceBtn, searchBox);
         searchRow.Children.Add(voiceBtn);
         StartPageContent.Children.Add(searchRow);
+        StartPageContent.Children.Add(BuildPasteLinkRow());
 
         foreach (var section in settings.StartPageSections)
         {

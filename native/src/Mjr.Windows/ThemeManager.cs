@@ -84,7 +84,7 @@ public static class ThemeManager
         if (res == null) return;
         foreach (var (key, light, darkHex) in Tokens)
         {
-            if (res[key] is SolidColorBrush brush)
+            if (res[key] is SolidColorBrush)
             {
                 var color = (Color)ColorConverter.ConvertFromString(
                     dark ? darkHex : light)!;
@@ -92,15 +92,19 @@ public static class ThemeManager
                 // backdrop DWM terlihat (efek kaca Safari/Fluent).
                 if (MicaActive && key is "MjrBackground" or "MjrSidebar")
                     color.A = key == "MjrBackground" ? (byte)0xD9 : (byte)0xC2;
-                brush.Color = color;
+                // Brush dari ResourceDictionary itu frozen/read-only;
+                // mutasi Color crash startup (QA Wine v0.8.7).
+                // Ganti resource-nya — pemakaian Mjr* DynamicResource.
+                res[key] = new SolidColorBrush(color);
             }
         }
         // Aksen dari Windows bila tersedia (selaras Fluent).
-        if (TryGetWindowsAccent(out var accent)
-            && res["MjrAccent"] is SolidColorBrush accentBrush)
+        if (TryGetWindowsAccent(out var accent))
         {
-            accentBrush.Color = accent;
+            res["MjrAccent"] = new SolidColorBrush(accent);
         }
+        // Tema Premium menimpa token sesudah tema sistem (v0.8.9).
+        PremiumTheme.Reapply();
     }
 
     private static bool TryGetWindowsAccent(out Color accent)

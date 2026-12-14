@@ -9,6 +9,7 @@ public partial class App : Application
     {
         // Tema light/dark ikut sistem sebelum jendela pertama tampil.
         ThemeManager.Init();
+        PremiumTheme.Reapply();
 
         // v0.8.7 (audit UI): Esc menutup semua jendela dialog MJR.
         // Jendela utama dikecualikan — Esc di sana menutup bilah cari

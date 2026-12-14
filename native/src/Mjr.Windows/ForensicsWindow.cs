@@ -274,6 +274,40 @@ public sealed class ForensicsWindow : Window
         var clearBtn = new Button { Content = "Hapus rekaman", Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(12, 4, 12, 4), IsEnabled = store.Events.Count > 0 };
         clearBtn.Click += (_, _) => { store.Clear(); _exportMsg = "Rekaman dihapus."; Render(); };
         exportRow.Children.Add(clearBtn);
+        // v0.8.9 exporter Agent F: Postman/OpenAPI/Insomnia/PHP/
+        // userscript/token/GraphQL dari rekaman yang sama.
+        void AddExport(string label, Func<string> make, string msg)
+        {
+            var b = new Button { Content = label, Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(12, 4, 12, 4), IsEnabled = net.Count > 0 };
+            b.Click += (_, _) => { Clipboard.SetText(make()); _exportMsg = msg; Render(); };
+            exportRow.Children.Add(b);
+        }
+        AddExport("Salin Postman", () => ForensicExporters.PostmanCollection("MJR Forensik", store.Events), "Koleksi Postman tersalin.");
+        AddExport("Salin OpenAPI", () => ForensicExporters.OpenApi("MJR Forensik", store.Events), "OpenAPI tersalin.");
+        AddExport("Salin Insomnia", () => ForensicExporters.Insomnia("MJR Forensik", store.Events), "Insomnia tersalin.");
+        AddExport("Salin PHP", () => ForensicExporters.PhpScript(net[0]), "Skrip PHP tersalin.");
+        AddExport("Buat userscript", () => ForensicExporters.Userscript(net[0]), "Userscript tersalin.");
+        AddExport("Token & resep", () =>
+        {
+            var found = TokenRecipe.Extract(store.Events);
+            return found.Count == 0
+                ? "Tidak ada token terdeteksi."
+                : string.Join("\n\n", found.Select(f =>
+                    f.Name + " (" + f.Source + "): " + f.Masked
+                    + "\nResep: " + f.Recipe));
+        }, "Token & resep tersalin (nilai dimasking).");
+        AddExport("Deteksi GraphQL", () =>
+        {
+            var lines = net
+                .Select(e => (e, g: GraphQlDetector.Detect(e)))
+                .Where(x => x.g != null)
+                .Select(x => x.g!.OperationType + " " + (x.g.OperationName ?? "(anonim)")
+                    + " — " + x.e.Method + " " + x.e.Url);
+            var list = lines.ToList();
+            return list.Count == 0
+                ? "Tidak ada operasi GraphQL terdeteksi."
+                : string.Join("\n", list);
+        }, "Hasil deteksi GraphQL tersalin.");
         content.Children.Add(exportRow);
         if (_exportMsg.Length > 0)
         {

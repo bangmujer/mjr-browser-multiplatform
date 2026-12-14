@@ -52,6 +52,11 @@ public sealed class BrowserBridge
     /// <summary>Pesan baca meter dari halaman (MjrMeterOCR, tahap E1): JSON payload auto-normal.js.</summary>
     public event Action<string>? MeterMessage;
 
+    /// <summary>Submit form login terdeteksi (login-capture.js).
+    /// Dicegat sebelum LogMessage supaya kata sandi tidak pernah
+    /// sampai status bar/log.</summary>
+    public event Action<LoginSubmission>? LoginSubmitted;
+
     /// <summary>Frame utama selesai dimuat: (url, kode status HTTP). Dipakai sheet error HTTP (F2).</summary>
     public event Action<string, int>? LoadFinished;
 
@@ -85,6 +90,11 @@ public sealed class BrowserBridge
 
     private void OnLogMessage(string message)
     {
+        if (LoginCapture.TryParse(message) is { } login)
+        {
+            LoginSubmitted?.Invoke(login);
+            return;
+        }
         // v0.8.8 BlockStats: laporan blokir pelacak dari
         // tracking-protection.js (hanya mode Ketat yang memblokir).
         if (message.StartsWith("MJR_BLOCKSTAT|", StringComparison.Ordinal))

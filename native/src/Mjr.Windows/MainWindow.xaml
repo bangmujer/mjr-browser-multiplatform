@@ -5,7 +5,7 @@
         Title="MJR Browser" Width="1280" Height="800"
         MinWidth="900" MinHeight="560"
         Background="{DynamicResource MjrBackground}">
-  <Grid>
+  <Grid x:Name="RootGrid">
     <Grid.ColumnDefinitions>
       <ColumnDefinition x:Name="SidebarColumn" Width="200" />
       <ColumnDefinition Width="*" />
@@ -271,6 +271,9 @@
         <StackPanel Grid.Row="0" Orientation="Horizontal">
           <TextBlock Text="Unduh" FontSize="20" FontWeight="Bold" />
           <Button Content="Bersihkan selesai" Click="ClearCompleted_Click" Margin="16,0,0,0" />
+          <Button Content="Jeda terpilih" Click="BatchPause_Click" Margin="8,0,0,0" ToolTip="Aksi massal: pilih banyak baris (Ctrl/Shift)" />
+          <Button Content="Lanjut terpilih" Click="BatchResume_Click" Margin="8,0,0,0" />
+          <Button Content="Hapus terpilih" Click="BatchCancel_Click" Margin="8,0,0,0" />
           <Button Content="Jeda Semua" Click="PauseAll_Click" Margin="8,0,0,0" />
           <Button Content="Lanjutkan Semua" Click="ResumeAll_Click" Margin="8,0,0,0" />
           <TextBlock x:Name="DownloadsSummary" Margin="16,6,0,0" Foreground="{DynamicResource MjrMuted}" />
@@ -333,7 +336,7 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="300" />
           </Grid.ColumnDefinitions>
-          <ListView x:Name="DownloadsListView" Grid.Column="0" SelectionChanged="DownloadsListView_SelectionChanged" />
+          <ListView x:Name="DownloadsListView" Grid.Column="0" SelectionMode="Extended" SelectionChanged="DownloadsListView_SelectionChanged" />
           <Border Grid.Column="1" Margin="12,0,0,0" BorderBrush="{DynamicResource MjrBorder}" BorderThickness="1,0,0,0" Padding="12,0,0,0">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
               <StackPanel x:Name="DownloadDetail" />
@@ -375,6 +378,8 @@
             <Button Content="Impor…" Click="MyFilesImport_Click" Margin="8,0,0,0" />
             <Button Content="Terbesar" Click="MyFilesLargest_Click" Margin="8,0,0,0" />
             <Button Content="Duplikat" Click="MyFilesDuplicates_Click" Margin="8,0,0,0" />
+            <Button Content="Favorit" Click="MyFilesFavorites_Click" Margin="8,0,0,0" />
+            <Button Content="Baru Dihapus" Click="MyFilesTrash_Click" Margin="8,0,0,0" />
           </StackPanel>
           <TextBlock x:Name="MyFilesPath" Foreground="{DynamicResource MjrMuted}" FontSize="11" />
         </StackPanel>
@@ -397,6 +402,16 @@
           <Button Content="&#xE710;" Style="{StaticResource MjrIconButton}" Click="AiNewSession_Click" ToolTip="Sesi baru" Margin="8,0,0,0" />
           <Button Content="&#xE74D;" Style="{StaticResource MjrIconButton}" Click="AiDeleteSession_Click" ToolTip="Hapus sesi ini" Margin="4,0,0,0" />
           <Button Content="Pengaturan" Click="AiSettings_Click" Margin="8,0,0,0" />
+          <ComboBox x:Name="AiProjectBox" MinWidth="170" Margin="16,0,0,0"
+                    SelectionChanged="AiProjectBox_SelectionChanged"
+                    ToolTip="Filter sesi per proyek"
+                    AutomationProperties.Name="Filter proyek AI" />
+          <Button Content="Proyek" Click="AiProjects_Click" Margin="8,0,0,0"
+                  ToolTip="Kelola proyek AI" />
+          <Button Content="Pindah sesi" Click="AiMoveSession_Click" Margin="8,0,0,0"
+                  ToolTip="Pindah sesi aktif ke proyek" />
+          <Button Content="Buat gambar" Click="AiImage_Click" Margin="8,0,0,0"
+                  ToolTip="Buat gambar dengan AI" />
         </StackPanel>
         <ScrollViewer Grid.Row="1" Margin="0,12,0,0" VerticalScrollBarVisibility="Auto">
           <StackPanel x:Name="AiMessages" />
@@ -473,6 +488,30 @@
               <StackPanel x:Name="PlatformNotes" />
               <TextBlock Text="Riwayat" FontSize="16" FontWeight="Bold" Margin="0,16,0,4" />
               <Button x:Name="ToolsClearHistoryBtn" Content="Hapus semua riwayat" Click="ToolsClearHistory_Click" Margin="0,8,0,0" Padding="12,4" HorizontalAlignment="Left" />
+              <TextBlock Text="Tampilan" FontSize="16" FontWeight="Bold" Margin="0,16,0,4" />
+              <TextBlock Text="Skala antarmuka (chrome saja, bukan halaman web)" Margin="0,4,0,2" />
+              <StackPanel Orientation="Horizontal">
+                <Slider x:Name="ToolsScaleSlider" Minimum="80" Maximum="150" Width="220"
+                        ValueChanged="ToolsScaleSlider_Changed" />
+                <TextBlock x:Name="ToolsScaleLabel" Margin="10,0,0,0" VerticalAlignment="Center" />
+              </StackPanel>
+              <TextBlock Text="Tema" Margin="0,10,0,2" />
+              <ComboBox x:Name="ToolsThemeBox" Width="220" HorizontalAlignment="Left"
+                        SelectionChanged="ToolsThemeBox_Changed">
+                <ComboBoxItem Content="Ikut sistem" Tag="system" />
+                <ComboBoxItem Content="Premium Dark" Tag="premium-dark" />
+                <ComboBoxItem Content="Premium Light" Tag="premium-light" />
+              </ComboBox>
+              <TextBlock Text="Bahasa antarmuka (menu utama; berlaku penuh sesudah restart)" Margin="0,10,0,2" />
+              <ComboBox x:Name="ToolsLangBox" Width="220" HorizontalAlignment="Left"
+                        SelectionChanged="ToolsLangBox_Changed">
+                <ComboBoxItem Content="Bahasa Indonesia" Tag="id" />
+                <ComboBoxItem Content="English" Tag="en" />
+                <ComboBoxItem Content="Español" Tag="es" />
+                <ComboBoxItem Content="Français" Tag="fr" />
+                <ComboBoxItem Content="Deutsch" Tag="de" />
+                <ComboBoxItem Content="العربية" Tag="ar" />
+              </ComboBox>
               <TextBlock Text="Penyimpanan" FontSize="16" FontWeight="Bold" Margin="0,16,0,4" />
               <TextBlock x:Name="ToolsStorageInfo" TextWrapping="Wrap" Foreground="{DynamicResource MjrMuted}" />
               <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -480,6 +519,23 @@
                 <CheckBox x:Name="ToolsToastCheck" Content="Toast saat unduhan selesai"
                           Margin="16,0,0,0" VerticalAlignment="Center"
                           Checked="ToolsToastCheck_Changed" Unchecked="ToolsToastCheck_Changed" />
+              </StackPanel>
+              <TextBlock Text="Pengaturan unduhan" FontSize="16" FontWeight="Bold" Margin="0,16,0,4" />
+              <CheckBox x:Name="ToolsDlAutoResume" Content="Lanjutkan antrean otomatis saat aplikasi dibuka" Margin="0,4,0,0"
+                        Checked="ToolsDownloadOptions_Changed" Unchecked="ToolsDownloadOptions_Changed" />
+              <CheckBox x:Name="ToolsDlStartPaused" Content="Unduhan baru mulai dalam keadaan jeda" Margin="0,4,0,0"
+                        Checked="ToolsDownloadOptions_Changed" Unchecked="ToolsDownloadOptions_Changed" />
+              <CheckBox x:Name="ToolsDlFastMode" Content="Mode cepat (60 koneksi, minimal 5 file bersamaan)" Margin="0,4,0,0"
+                        Checked="ToolsDownloadOptions_Changed" Unchecked="ToolsDownloadOptions_Changed" />
+              <CheckBox x:Name="ToolsDlShutdown" Content="Matikan PC setelah semua unduhan selesai (hitung mundur 60 detik, bisa batal)" Margin="0,4,0,0"
+                        Checked="ToolsDownloadOptions_Changed" Unchecked="ToolsDownloadOptions_Changed" />
+              <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <TextBlock Text="Maks file bersamaan (1-10):" VerticalAlignment="Center" />
+                <TextBox x:Name="ToolsDlMaxBox" Width="60" Margin="8,0,0,0"
+                         LostFocus="ToolsDownloadOptions_Changed" />
+                <TextBlock Text="Batas kecepatan KB/s (0 = tanpa batas):" Margin="16,0,0,0" VerticalAlignment="Center" />
+                <TextBox x:Name="ToolsDlSpeedBox" Width="90" Margin="8,0,0,0"
+                         LostFocus="ToolsDownloadOptions_Changed" />
               </StackPanel>
               <TextBlock Text="Tentang" FontSize="16" FontWeight="Bold" Margin="0,16,0,4" />
               <TextBlock x:Name="ToolsAbout" TextWrapping="Wrap" Foreground="{DynamicResource MjrMuted}" />
@@ -539,6 +595,18 @@
             <Button Content="&#xE71A;" Style="{StaticResource MjrIconButton}"
                     Click="MusicStop_Click" ToolTip="Berhenti"
                     AutomationProperties.Name="Berhenti" />
+            <Button Content="&#xE8B1;" Style="{StaticResource MjrIconButton}"
+                    Click="MusicShuffle_Click" ToolTip="Shuffle"
+                    AutomationProperties.Name="Shuffle" />
+            <Button Content="&#xE8EE;" Style="{StaticResource MjrIconButton}"
+                    Click="MusicRepeat_Click" ToolTip="Ulang: mati"
+                    AutomationProperties.Name="Ulang" />
+            <Button Content="&#xE93C;" Style="{StaticResource MjrIconButton}"
+                    Click="MusicQueue_Click" ToolTip="Antrean putar"
+                    AutomationProperties.Name="Antrean putar" />
+            <Button Content="&#xE708;" Style="{StaticResource MjrIconButton}"
+                    Click="MusicSleep_Click" ToolTip="Sleep timer"
+                    AutomationProperties.Name="Sleep timer" />
             <TextBlock x:Name="MusicTime" Text="0:00 / 0:00"
                        VerticalAlignment="Center" Margin="12,0,0,0"
                        Foreground="{DynamicResource MjrMuted}" />
