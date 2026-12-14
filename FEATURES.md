@@ -102,3 +102,5 @@ Every feature below is implemented in the code. Anything not listed here is not 
 - Widevine DRM (v0.7.0, desktop): Chromium downloads the CDM via the component updater; status view + "Pasang sekarang" (opens the EME test page). CDM is software (L3) on an unverified host — Verified Media Path services may refuse or cap quality. Android WebView already supports EME/Widevine natively.
 
 - Fitur Chrome: pin/mute tab, split view, bookmarks bar (Ctrl+Shift+O), DNS over HTTPS; MJR Sync via Cloudflare Worker (enkripsi ujung-ke-ujung) — v0.8.13.
+
+- Fitur Safari: Web Apps, Hide Distracting Items, Profil, Handoff MJR Sync, Ringkas AI, Mode Fokus, Sembunyikan IP (v0.8.14).

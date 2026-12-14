@@ -6,6 +6,17 @@
 
 - **Port ekstensi browser + native host (belum terbukti jalan)**: ekstensi pendamping ala Mister Download Manager (anefzaoui/misterdownloadmanager, GPLv3, atribusi di `extension/NOTICE.md`) di-rebrand ke folder root `extension/` (host `com.mjrbrowser.host`, kunci upstream dibuang, versi 0.1.0, varian Chrome/Firefox/Safari) + host C# baru `Mjr.NativeHost` (`native/src/Mjr.NativeHost/`, protokol native messaging u32 LE + JSON, jawaban aman default, START_WAIT 20 detik) yang menulis job unduhan ke folder antrean; intake Windows (`ExtensionIntake` + `ExtensionJobWatcher` + jendela Tools "Ekstensi Browser") memasukkan job ke DownloadManager yang sudah ada. Cookie login diteruskan lewat file job dan file job bercookie dihapus watcher sesudah diproses (keputusan user 2026-12-13). Belum ada bukti compile/publish host di CI, belum ada store listing (pengajuan Chrome Web Store/AMO langkah akun user), belum ada uji perangkat — jangan klaim unduhan dari Chrome/Firefox masuk antrean MJR sebelum uji perangkat membuktikannya. Utang v1: perintah menu, daftar link, dan pemilih kualitas video HLS/DASH ditolak host dengan jawaban unsupported. VERSION tidak di-bump (tetap 0.8.6).
 
+## 0.8.14
+
+### Added
+
+- **Fitur Safari** (pilihan Ruslim 2026-12-15): Web Apps (shortcut Desktop/Start Menu + kelola), Hide Distracting Items (klik elemen, aturan per situs persisten), Profil Pribadi/Kerja/baru (cache CEF terpisah, ganti = restart), Handoff via MJR Sync, Ringkas halaman AI, Mode Fokus (Esc keluar), Sembunyikan IP proxy+DoH (bukan Private Relay).
+
+### Fixed
+
+- **Client MJR Sync diselaraskan ke Worker produksi** (mjr-sync.bangmujer20.workers.dev, KV): pairing POST /pair, Bearer token, PUT/GET /sync/:collection body biner salt16+AES-GCM, X-MJR-Base-Version + konflik 409. Kode Worker produksi disalin ke sync-worker/.
+- **i18n minor (QA v0.8.12)**: item combo bahasa tidak diterjemahkan, label bahasa "berlaku langsung", string dinamis unduhan/status lewat kamus.
+
 ## 0.8.13
 
 ### Added

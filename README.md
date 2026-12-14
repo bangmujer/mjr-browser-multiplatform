@@ -122,3 +122,5 @@ GPL-3.0 — see [LICENSE](LICENSE). Port of [MJR Browser (iOS)](https://github.c
 - Windows Hello asli (UserConsentVerifier, fallback PIN) + bahasa UI penuh 6 bahasa tanpa restart (v0.8.12).
 
 - Fitur Chrome: pin/mute tab, split view, bookmarks bar (Ctrl+Shift+O), DNS over HTTPS; MJR Sync via Cloudflare Worker (enkripsi ujung-ke-ujung) — v0.8.13.
+
+- Fitur Safari: Web Apps, Hide Distracting Items, Profil, Handoff MJR Sync, Ringkas AI, Mode Fokus, Sembunyikan IP (v0.8.14).
