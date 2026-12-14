@@ -89,6 +89,7 @@ object MjrJsBridge {
         "gallery-unlock.js",
         "media-detector.js",
         "adblock.js",
+        "sponsored-feed.js",
         "timer-bypass.js",
         "terabox-cleanup.js",
         "terabox-share-button.js",

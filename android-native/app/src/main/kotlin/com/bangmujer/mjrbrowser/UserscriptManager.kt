@@ -38,6 +38,7 @@ class UserscriptManager(private val context: Context) {
             "gallery-unlock",
             "media-detector",
             "adblock",
+            "sponsored-feed",
             "timer-bypass",
             "terabox-cleanup",
             "terabox-share-button",
