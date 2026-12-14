@@ -46,27 +46,26 @@ public sealed class YoutubeClient
                     s.Url,
                     s.Size.Bytes));
             }
-            var audio = manifest.GetAudioOnlyStreams().OrderByDescending(s => s.Bitrate).FirstOrDefault();
-            if (audio != null)
-            {
-                outp.Add(new YoutubeCandidate(
-                    video.Title,
-                    $"Audio saja ({audio.Bitrate.KiloBitsPerSecond:F0} kbps)",
-                    audio.Container.Name,
-                    audio.Url,
-                    audio.Size.Bytes));
-            }
-            // v0.6.0: video-only (kualitas di atas muxed, mis. 1080p+) dipasangkan
-            // dengan audio terbaik — UI mengantre keduanya sebagai merge pair
-            // (DownloadManager.EnqueueMergePair → gabung jadi satu MP4).
+            // Audio mp4 terbaik didahulukan supaya merge mp4 bersih.
+            var audio = manifest.GetAudioOnlyStreams()
+                .OrderByDescending(s => s.Container.Name == "mp4" ? 1 : 0)
+                .ThenByDescending(s => s.Bitrate)
+                .FirstOrDefault();
+            // Video-only dipasangkan di SEMUA tinggi (fix QA v0.8.9:
+            // batas >720 membuat video <=720p tanpa muxed hanya
+            // keluar audio saja). Dedupe per tinggi: H.264/avc1
+            // dulu (selaras iOS), lalu framerate + bitrate.
             if (audio != null)
             {
                 var videoOnly = manifest.GetVideoOnlyStreams()
-                    .Where(s => s.VideoQuality.MaxHeight > 720)
-                    .OrderByDescending(s => s.VideoCodec.Contains("avc1") ? 1 : 0)
-                    .ThenByDescending(s => s.VideoQuality.MaxHeight)
-                    .ThenByDescending(s => s.VideoQuality.Framerate)
-                    .Take(3);
+                    .GroupBy(s => s.VideoQuality.MaxHeight)
+                    .Select(g => g
+                        .OrderByDescending(s => s.VideoCodec.Contains("avc1") ? 1 : 0)
+                        .ThenByDescending(s => s.VideoQuality.Framerate)
+                        .ThenByDescending(s => s.Bitrate)
+                        .First())
+                    .OrderByDescending(s => s.VideoQuality.MaxHeight)
+                    .Take(4);
                 foreach (var s in videoOnly)
                 {
                     outp.Add(new YoutubeCandidate(
@@ -78,6 +77,15 @@ public sealed class YoutubeClient
                         audioUrl: audio.Url,
                         isVideoOnly: true));
                 }
+            }
+            if (audio != null)
+            {
+                outp.Add(new YoutubeCandidate(
+                    video.Title,
+                    $"Audio saja ({audio.Bitrate.KiloBitsPerSecond:F0} kbps)",
+                    audio.Container.Name,
+                    audio.Url,
+                    audio.Size.Bytes));
             }
             if (outp.Count == 0) throw new InvalidOperationException("Tidak ada stream yang bisa diunduh.");
             return outp;
