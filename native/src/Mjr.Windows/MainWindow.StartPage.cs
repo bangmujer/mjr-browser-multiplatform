@@ -164,8 +164,10 @@ public partial class MainWindow : Window
         var hosts = StartPageData.DistinctHostsLast7Days(history);
         var adBlockOn = settings.IsBuiltinEnabled("adblock.js");
         var text = adBlockOn
-            ? $"AdBlock aktif — iklan disembunyikan di halaman (permintaan iklan tetap dimuat di latar). Dalam tujuh hari terakhir kamu mengunjungi {hosts} situs web."
-            : $"Dalam tujuh hari terakhir kamu mengunjungi {hosts} situs web. AdBlock nonaktif — nyalakan untuk menyembunyikan iklan.";
+            ? I18n.Tr("AdBlock aktif — iklan disembunyikan di halaman (permintaan iklan tetap dimuat di latar).")
+              + " " + string.Format(I18n.Tr("Dalam tujuh hari terakhir kamu mengunjungi {0} situs web."), hosts)
+            : string.Format(I18n.Tr("Dalam tujuh hari terakhir kamu mengunjungi {0} situs web."), hosts)
+              + " " + I18n.Tr("AdBlock nonaktif — nyalakan untuk menyembunyikan iklan.");
         var card = new Border
         {
             BorderBrush = (System.Windows.Media.Brush)FindResource("MjrBorder"),

@@ -91,6 +91,7 @@
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" MaxWidth="560" />
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
@@ -162,14 +163,33 @@
           </Border>
 
           <!-- Aksi inti MJR tetap terlihat -->
-          <Button x:Name="DownloadVideoButton" Grid.Column="3" Content="Unduh video"
+          <!-- Strip tab pil compact ala Safari Tahoe: rapat dekat
+               address pill, satu baris dengan toolbar (v0.8.17). -->
+          <ScrollViewer Grid.Column="3" Margin="8,0,8,0"
+                        HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollBarVisibility="Disabled"
+                        VerticalAlignment="Center">
+            <StackPanel x:Name="TabStrip" Orientation="Horizontal" />
+          </ScrollViewer>
+          <StackPanel Grid.Column="3" Orientation="Horizontal"
+                      HorizontalAlignment="Right" VerticalAlignment="Center"
+                      Visibility="Collapsed">
+            <Button x:Name="NewIncognitoButton" Content="&#xE727;"
+                    Style="{StaticResource MjrIconButton}" Width="32" Height="28"
+                    Click="NewIncognitoTab_Click" ToolTip="Tab incognito baru (Ctrl+Shift+N)" />
+            <Button x:Name="ReopenTabButton" Content="&#xE7A7;"
+                    Style="{StaticResource MjrIconButton}" Width="32" Height="28"
+                    Click="ReopenTab_Click" ToolTip="Buka tab yang ditutup (Ctrl+Shift+T)" />
+          </StackPanel>
+
+          <Button x:Name="DownloadVideoButton" Grid.Column="4" Content="Unduh video"
                   Click="DownloadVideo_Click" VerticalAlignment="Center"
                   Padding="14,7" Margin="0,0,8,0"
                   ToolTip="Unduh media dari halaman ini"
                   AutomationProperties.Name="Unduh video dari halaman ini" />
 
           <!-- Pil: bagikan / tab baru / overview -->
-          <Border Grid.Column="4" Style="{StaticResource MjrGlassPill}">
+          <Border Grid.Column="5" Style="{StaticResource MjrGlassPill}">
             <StackPanel Orientation="Horizontal">
               <Button x:Name="ShareButton" Content="&#xE72D;"
                       Style="{StaticResource MjrIconButton}" Click="Share_Click"
@@ -185,7 +205,7 @@
           </Border>
 
           <!-- Avatar profil ala Chrome -->
-          <Button x:Name="AvatarButton" Grid.Column="5" Click="Avatar_Click"
+          <Button x:Name="AvatarButton" Grid.Column="6" Click="Avatar_Click"
                   Width="34" Height="34" Margin="8,0,0,0" Padding="0"
                   VerticalAlignment="Center" ToolTip="Profil &amp; pengaturan"
                   AutomationProperties.Name="Profil dan pengaturan">
@@ -207,36 +227,13 @@
           </Button>
 
           <!-- Titik tiga Chrome: semua aksi sekunder -->
-          <Button x:Name="OverflowButton" Grid.Column="6" Content="&#xE712;"
+          <Button x:Name="OverflowButton" Grid.Column="7" Content="&#xE712;"
                   Style="{StaticResource MjrIconButton}" Click="Overflow_Click"
                   Margin="4,0,0,0" VerticalAlignment="Center"
                   ToolTip="Menu" AutomationProperties.Name="Menu" />
         </Grid>
 
-        <!-- Baris tab pil melayang di bawah toolbar -->
-        <Grid Grid.Row="1" Margin="10,4,10,4">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Auto"
-                        VerticalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="TabStrip" Orientation="Horizontal" />
-          </ScrollViewer>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button x:Name="NewIncognitoButton" Content="&#xE727;"
-                    Style="{StaticResource MjrIconButton}" Width="32" Height="28"
-                    Click="NewIncognitoTab_Click"
-                    ToolTip="Tab incognito baru (Ctrl+Shift+N)"
-                    AutomationProperties.Name="Tab incognito baru" />
-            <Button x:Name="ReopenTabButton" Content="&#xE7A7;"
-                    Style="{StaticResource MjrIconButton}" Width="32" Height="28"
-                    Click="ReopenTab_Click"
-                    ToolTip="Buka tab yang ditutup (Ctrl+Shift+T)"
-                    AutomationProperties.Name="Buka tab yang ditutup" />
-          </StackPanel>
-        </Grid>
-
+        <!-- Baris tab lama dicabut v0.8.17 -->
         <!-- Bilah cari di halaman -->
         <Border x:Name="BookmarksBarHost" Grid.Row="2" Visibility="Collapsed" />
         <StackPanel x:Name="FindBar" Grid.Row="3" Orientation="Horizontal" Margin="10,0,10,4" Visibility="Collapsed">
