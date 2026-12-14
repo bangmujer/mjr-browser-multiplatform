@@ -1891,6 +1891,10 @@ public sealed class MainWindow : Window
             case ShortcutAction.SwitchTab:
                 if (match.TabIndex >= 1 && match.TabIndex <= _browserTabs.Count) ActivateBrowserTab(_browserTabs[match.TabIndex - 1]);
                 break;
+            case ShortcutAction.ToggleSidebar:
+                // Linux belum punya sidebar 3 keadaan (v0.8.7 H1 Windows);
+                // pintasan diterima tapi tidak berpengaruh.
+                break;
         }
     }
 

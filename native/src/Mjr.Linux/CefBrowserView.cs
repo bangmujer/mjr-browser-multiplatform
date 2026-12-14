@@ -239,6 +239,11 @@ public sealed class CefBrowserView : DrawingArea
 
     private string? _injectionScript;
 
+    /// <summary>Nonce bridge per view (v0.8.7): prelude injeksi
+    /// membungkus channel Mjr* dengan nonce ini; pesan channel tanpa
+    /// nonce yang cocok dibuang (situs tidak bisa spoof bridge).</summary>
+    private readonly string _bridgeNonce = BridgeNonce.Generate();
+
     private string BuildCurrentInjectionScript()
     {
         var settings = MjrSettings.Load();
@@ -247,7 +252,8 @@ public sealed class CefBrowserView : DrawingArea
         return BrowserScripts.BuildInjectionScript(
             enabledBuiltins: us.EnabledBuiltinIds(settings),
             customScripts: us.EnabledCustomSources(),
-            trackingProtectionStrict: settings.TrackingProtectionStrict);
+            trackingProtectionStrict: settings.TrackingProtectionStrict,
+            bridgeNonce: _bridgeNonce);
     }
 
     /// <summary>Bangun ulang skrip injeksi (sesudah saklar userscript /
@@ -293,9 +299,12 @@ public sealed class CefBrowserView : DrawingArea
     /// kredensial tersimpan.</summary>
     public string? AutofillForCurrentHost()
     {
-        string host;
-        try { host = new Uri(_currentUrl).Host; } catch { return null; }
-        var entries = PasswordStore.ForHost(host);
+        Uri uri;
+        try { uri = new Uri(_currentUrl); } catch { return null; }
+        // v0.8.7 (audit keamanan): jangan isi kata sandi ke halaman
+        // HTTP (pengecualian loopback) — pola sama seperti Windows.
+        if (!AutofillPolicy.IsSchemeAllowed(uri)) return null;
+        var entries = PasswordStore.ForHost(uri.Host);
         if (entries.Count == 0) return null;
         var frame = _browser?.GetMainFrame();
         if (frame == null) return null;
@@ -306,8 +315,12 @@ public sealed class CefBrowserView : DrawingArea
     /// <summary>Scope tab pemilik view (id tab) — diteruskan ke ForensicStore supaya breakpoint tahu tab asalnya.</summary>
     public string Scope { get; set; } = "";
 
-    private void OnChannelMessage(string channel, string payload)
+    private void OnChannelMessage(string channel, string rawPayload)
     {
+        // v0.8.7: hanya pesan ber-nonce dari prelude injeksi yang
+        // diteruskan; panggilan langsung situs ke channel dibuang.
+        if (!BridgeNonce.TryUnwrap(rawPayload, _bridgeNonce, out var payload))
+            return;
         MjrDebug.Log($"channel {channel}: {payload}");
         switch (channel)
         {
