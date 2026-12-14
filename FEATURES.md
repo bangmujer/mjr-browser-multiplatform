@@ -104,3 +104,5 @@ Every feature below is implemented in the code. Anything not listed here is not 
 - Fitur Chrome: pin/mute tab, split view, bookmarks bar (Ctrl+Shift+O), DNS over HTTPS; MJR Sync via Cloudflare Worker (enkripsi ujung-ke-ujung) — v0.8.13.
 
 - Fitur Safari: Web Apps, Hide Distracting Items, Profil, Handoff MJR Sync, Ringkas AI, Mode Fokus, Sembunyikan IP (v0.8.14).
+
+- Halaman awal ala Safari: dashboard seksi + wallpaper, tanpa kolom pencarian besar (v0.8.16).
