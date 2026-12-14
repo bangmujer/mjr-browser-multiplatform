@@ -60,6 +60,7 @@ public partial class MainWindow : Window
         // 1-65535 = proxy mati, bukan argumen sampah ke CEF.
         var proxyArg = MjrSettings.Load().Proxy.ValidatedProxyServerArg;
         if (proxyArg != null) settings.CefCommandLineArgs["proxy-server"] = proxyArg;
+        ApplyDohArgs(settings);
         // v0.7.0 Batch F: ekstensi unpacked dimuat saat start lewat flag
         // --load-extension (CefSharp 156 tidak punya API LoadExtension).
         var unpacked = MjrSettings.Load().UnpackedExtensionPaths
@@ -111,6 +112,7 @@ public partial class MainWindow : Window
         Closed += (_, _) => { try { _extensionJobWatcher?.Stop(); } catch { } };
         RefreshDownloads();
         RefreshHistory();
+        InitBookmarksBar();
         BuildToolsPage();
         InitAi();
         // v0.8.7 redesign H1: label versi dari sumber tunggal,
@@ -1480,7 +1482,8 @@ public partial class MainWindow : Window
     {
         _activeTab = tab;
         _tabLastUsedAt[tab.Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        foreach (var t in _tabs) t.Browser.Visibility = t == tab ? Visibility.Visible : Visibility.Collapsed;
+        if (_splitTab != null && _splitTab != tab) LayoutSplit();
+        else foreach (var t in _tabs) t.Browser.Visibility = t == tab ? Visibility.Visible : Visibility.Collapsed;
         _currentAddress = tab.IsStartPage ? string.Empty : (tab.Browser.Address ?? string.Empty);
         UpdateAddressPill();
         StartPagePanel.Visibility = tab.IsStartPage ? Visibility.Visible : Visibility.Collapsed;
@@ -1524,7 +1527,8 @@ public partial class MainWindow : Window
                 t.IsStartPage ? "" : (t.Browser.Address ?? ""),
                 t.GroupId,
                 _tabLastUsedAt.TryGetValue(t.Id, out var at) ? at : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                t.IsIncognito)).ToList();
+                t.IsIncognito,
+                t.IsPinned)).ToList();
             TabStore.Save(records, _activeTab?.Id.ToString());
         }
         catch { }
@@ -1547,6 +1551,7 @@ public partial class MainWindow : Window
         {
             var tab = NewTab(r.Url, groupId: r.GroupId);
             tab.Title = r.Title;
+            tab.IsPinned = r.IsPinned;
             _tabLastUsedAt[tab.Id] = r.LastUsedAtUnixMs;
             if (r.Id == session.ActiveTabId) active = tab;
         }
@@ -1622,7 +1627,7 @@ public partial class MainWindow : Window
     {
         TabStrip.Children.Clear();
         var groups = MjrSettings.Load().TabGroups;
-        foreach (var tab in _tabs)
+        foreach (var tab in _tabs.OrderByDescending(t => t.IsPinned))
         {
             var active = tab == _activeTab;
             var group = tab.GroupId == null ? null : groups.FirstOrDefault(g => g.Id == tab.GroupId);
@@ -1652,7 +1657,22 @@ public partial class MainWindow : Window
                     Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"),
                 });
             }
-            content.Children.Add(new TextBlock
+            if (tab.IsMuted)
+            {
+                var muteBtn = new Button
+                {
+                    Content = "\uE74F",
+                    FontFamily = (System.Windows.Media.FontFamily)FindResource("MjrIconFont"),
+                    FontSize = 11, Width = 20, Height = 20,
+                    Background = System.Windows.Media.Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    ToolTip = I18n.Tr("Bunyikan lagi"),
+                };
+                var mt = tab;
+                muteBtn.Click += (_, _) => ToggleMute(mt);
+                content.Children.Add(muteBtn);
+            }
+            if (!tab.IsPinned) content.Children.Add(new TextBlock
             {
                 Text = tab.Title.Length > 24 ? tab.Title[..24] + "…" : tab.Title,
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
@@ -1676,7 +1696,7 @@ public partial class MainWindow : Window
                 ToolTip = "Tutup tab (Ctrl+W)",
             };
             close.Click += (_, _) => CloseTab(t);
-            content.Children.Add(close);
+            if (!tab.IsPinned) content.Children.Add(close);
 
             var pill = new Border
             {
@@ -1744,11 +1764,23 @@ public partial class MainWindow : Window
         var manage = new MenuItem { Header = "Kelola grup…" };
         manage.Click += (_, _) => ShowManageGroupsDialog();
         menu.Items.Add(manage);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry(I18n.Tr(tab.IsPinned ? "Lepas sematan" : "Sematkan tab"),
+            () => TogglePin(tab)));
+        menu.Items.Add(MenuEntry(I18n.Tr(tab.IsMuted ? "Bunyikan lagi" : "Bisukan tab"),
+            () => ToggleMute(tab)));
+        menu.Items.Add(MenuEntry(I18n.Tr(_splitTab == tab ? "Keluar split view" : "Split view dengan tab ini"),
+            () => ToggleSplit(tab)));
+        menu.Items.Add(MenuEntry(I18n.Tr("Tutup tab"), () => CloseTab(tab, force: true)));
         return menu;
     }
 
-    private void CloseTab(BrowserTab tab)
+    private void CloseTab(BrowserTab tab, bool force = false)
     {
+        // Tab tersemat tidak tertutup tidak sengaja (Ctrl+W/tombol
+        // tutup); menu klik-kanan tetap bisa (force).
+        if (tab.IsPinned && !force) return;
+        if (_splitTab == tab) _splitTab = null;
         // Tab halaman awal tidak dicatat (ala iOS: tab start page tidak
         // pernah masuk tumpukan tab yang ditutup). Tab incognito juga tidak
         // dicatat (v0.6.0).
@@ -1844,6 +1876,16 @@ public partial class MainWindow : Window
         // v0.8.2: pintasan lewat pemetaan bersama (Mjr.Core.KeyboardShortcuts).
         // Berfungsi saat fokus di kontrol WPF (address bar, find bar, dll);
         // saat fokus di halaman, MjrKeyboardHandler (CEF) yang menangkap.
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)
+            && e.Key == Key.O)
+        { ToggleBookmarksBar(); e.Handled = true; return; }
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)
+            && e.Key == Key.S && _activeTab != null)
+        {
+            var other = _tabs.FirstOrDefault(t => t != _activeTab);
+            if (other != null) ToggleSplit(other);
+            e.Handled = true; return;
+        }
         var key = NormalizeWpfKey(e.Key);
         if (key != null)
         {

@@ -79,6 +79,7 @@
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -237,7 +238,8 @@
         </Grid>
 
         <!-- Bilah cari di halaman -->
-        <StackPanel x:Name="FindBar" Grid.Row="2" Orientation="Horizontal" Margin="10,0,10,4" Visibility="Collapsed">
+        <Border x:Name="BookmarksBarHost" Grid.Row="2" Visibility="Collapsed" />
+        <StackPanel x:Name="FindBar" Grid.Row="3" Orientation="Horizontal" Margin="10,0,10,4" Visibility="Collapsed">
           <TextBox x:Name="FindBox" Width="240" VerticalContentAlignment="Center" TextChanged="FindBox_TextChanged" KeyDown="FindBox_KeyDown" ToolTip="Cari di halaman…" />
           <TextBlock x:Name="FindCount" Margin="8,6,0,0" Foreground="{DynamicResource MjrMuted}" Text="0/0" />
           <Button Content="&#xE70E;" Style="{StaticResource MjrIconButton}" Click="FindPrev_Click" ToolTip="Sebelumnya" />
@@ -245,13 +247,13 @@
           <Button Content="&#xE711;" Style="{StaticResource MjrIconButton}" Click="FindClose_Click" ToolTip="Tutup (Esc)" />
         </StackPanel>
 
-        <Grid x:Name="BrowserHost" Grid.Row="3" />
+        <Grid x:Name="BrowserHost" Grid.Row="4" />
         <!-- Halaman awal native — tampil saat tab baru/belum ada URL -->
-        <ScrollViewer x:Name="StartPagePanel" Grid.Row="3" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="StartPagePanel" Grid.Row="4" VerticalScrollBarVisibility="Auto">
           <StackPanel x:Name="StartPageContent" Margin="16" MaxWidth="880"
                       HorizontalAlignment="Center" />
         </ScrollViewer>
-        <StatusBar Grid.Row="4">
+        <StatusBar Grid.Row="5">
           <StatusBarItem>
             <TextBlock x:Name="StatusText" Text="Chromium siap" />
           </StatusBarItem>

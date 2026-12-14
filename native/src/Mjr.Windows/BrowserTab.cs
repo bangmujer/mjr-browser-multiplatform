@@ -25,6 +25,11 @@ public sealed class BrowserTab
     public bool IsIncognito { get; init; }
     /// <summary>Id grup tab (v0.6.0, port iOS); null = tanpa grup.</summary>
     public string? GroupId { get; set; }
+    /// <summary>Tab tersemat ala Chrome (v0.8.13): ikon saja di
+    /// kiri strip, Ctrl+W tidak menutup, persisten antar-restart.</summary>
+    public bool IsPinned { get; set; }
+    /// <summary>Tab dibisukan (v0.8.13, per sesi).</summary>
+    public bool IsMuted { get; set; }
 
     /// <summary>Riwayat navigasi tab ini (v0.8.8, port
     /// BackForwardHistoryView iOS): tumpukan URL + posisi sekarang,
