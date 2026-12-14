@@ -38,7 +38,12 @@ class V083ETest {
 
     @Test
     fun voltageWithFewerThanThreeDigitsReturnsReadingUnchanged() {
-        val r = reading(listOf("22,9", "229,2", "229,9"), avg = 100.0)
+        // "22" hanya 2 digit total → tidak bisa jadi tegangan 3 digit,
+        // reading dikembalikan apa adanya. (Catatan v0.8.7: contoh lama
+        // "22,9" punya 3 digit total dan memang ternormalisasi jadi
+        // "229" — sama seperti "22,9x" di tes di atas dan port iOS di
+        // Mjr.Core MeterFormat.Normalized; tesnya yang keliru.)
+        val r = reading(listOf("22", "229,2", "229,9"), avg = 100.0)
         val n = MeterFormat.normalized(r, isVoltage = true)
         assertEquals(r, n)
     }
