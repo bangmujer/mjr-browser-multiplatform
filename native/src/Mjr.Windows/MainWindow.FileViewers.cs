@@ -415,7 +415,7 @@ public partial class MainWindow
                 };
                 row.Children.Add(new TextBlock
                 {
-                    Text = (item.IsDirectory ? "📁 " : "📄 ") + item.DisplayName
+                    Text = (item.IsDirectory ? "[Folder] " : "") + item.DisplayName
                         + " • dihapus " + item.DeletedAt.ToString("dd MMM yyyy HH:mm")
                         + " • dari " + item.OriginalPath,
                     VerticalAlignment = VerticalAlignment.Center,

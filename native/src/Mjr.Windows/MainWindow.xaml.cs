@@ -2275,14 +2275,22 @@ public partial class MainWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
         var (glyph, color) = job.Status switch
         {
-            DownloadStatus.Downloading => ("↓", System.Windows.Media.Brushes.DodgerBlue),
-            DownloadStatus.Queued => ("⏳", System.Windows.Media.Brushes.Gray),
-            DownloadStatus.Paused => ("⏸", System.Windows.Media.Brushes.Orange),
-            DownloadStatus.Completed => ("✓", System.Windows.Media.Brushes.Green),
-            DownloadStatus.Failed => ("✕", System.Windows.Media.Brushes.Red),
+            // Glyph Segoe Fluent (bukan emoji): shaping emoji di
+            // font yang tidak ada bisa FailFast (QA Wine v0.8.9).
+            DownloadStatus.Downloading => ("\uE896", System.Windows.Media.Brushes.DodgerBlue),
+            DownloadStatus.Queued => ("\uE823", System.Windows.Media.Brushes.Gray),
+            DownloadStatus.Paused => ("\uE769", System.Windows.Media.Brushes.Orange),
+            DownloadStatus.Completed => ("\uE73E", System.Windows.Media.Brushes.Green),
+            DownloadStatus.Failed => ("\uE711", System.Windows.Media.Brushes.Red),
             _ => ("?", System.Windows.Media.Brushes.Gray),
         };
-        var icon = new TextBlock { Text = glyph, Foreground = color, FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+        var icon = new TextBlock
+        {
+            Text = glyph, Foreground = color, FontSize = 14,
+            VerticalAlignment = VerticalAlignment.Center,
+            FontFamily = new System.Windows.Media.FontFamily(
+                "Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol, Segoe UI"),
+        };
         Grid.SetColumn(icon, 0);
         grid.Children.Add(icon);
         var nameStack = new StackPanel();
@@ -2743,7 +2751,7 @@ public partial class MainWindow : Window
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
             row.Children.Add(new TextBlock
             {
-                Text = (isDir ? "📁 " : "📄 ") + item.Name +
+                Text = (isDir ? "[Folder] " : "") + item.Name +
                     (isDir ? " • Folder" : $" • {DownloadEngine.FormatBytes(size)} • {item.LastWriteTime:dd MMM yyyy HH:mm}"),
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
