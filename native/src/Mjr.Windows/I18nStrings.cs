@@ -680,5 +680,12 @@ public static partial class I18nStrings
         ["Tidak ada tab perangkat lain."] = new() { ["en"] = "No tabs from other devices.", ["es"] = "Sin pestañas de otros dispositivos.", ["fr"] = "Aucun onglet d'autres appareils.", ["de"] = "Keine Tabs anderer Geräte.", ["ar"] = "لا علامات تبويب من أجهزة أخرى." },
         ["Web Apps terpasang…"] = new() { ["en"] = "Installed Web Apps…", ["es"] = "Web Apps instaladas…", ["fr"] = "Web Apps installées…", ["de"] = "Installierte Web-Apps…", ["ar"] = "تطبيقات الويب المثبتة…" },
         ["Web app terpasang"] = new() { ["en"] = "Web app installed", ["es"] = "Web app instalada", ["fr"] = "Web app installée", ["de"] = "Web-App installiert", ["ar"] = "تم تثبيت تطبيق الويب" },
+        ["Edit Halaman Awal"] = new() { ["en"] = "Edit Start Page", ["es"] = "Editar página de inicio", ["fr"] = "Modifier la page d'accueil", ["de"] = "Startseite bearbeiten", ["ar"] = "تحرير صفحة البداية" },
+        ["Latar belakang"] = new() { ["en"] = "Background", ["es"] = "Fondo", ["fr"] = "Arrière-plan", ["de"] = "Hintergrund", ["ar"] = "الخلفية" },
+        ["Unduhan Terakhir"] = new() { ["en"] = "Recent Downloads", ["es"] = "Descargas recientes", ["fr"] = "Téléchargements récents", ["de"] = "Letzte Downloads", ["ar"] = "التنزيلات الأخيرة" },
+        ["Tab Perangkat Lain"] = new() { ["en"] = "Tabs from Other Devices", ["es"] = "Pestañas de otros dispositivos", ["fr"] = "Onglets d'autres appareils", ["de"] = "Tabs anderer Geräte", ["ar"] = "علامات تبويب أجهزة أخرى" },
+        ["Lihat tab perangkat lain…"] = new() { ["en"] = "View tabs from other devices…", ["es"] = "Ver pestañas de otros dispositivos…", ["fr"] = "Voir les onglets d'autres appareils…", ["de"] = "Tabs anderer Geräte ansehen…", ["ar"] = "عرض علامات تبويب الأجهزة الأخرى…" },
+        ["Belum ada bookmark — Ctrl+D untuk menambah"] = new() { ["en"] = "No bookmarks yet — Ctrl+D to add", ["es"] = "Sin marcadores — Ctrl+D para añadir", ["fr"] = "Aucun signet — Ctrl+D pour ajouter", ["de"] = "Noch keine Lesezeichen — Strg+D", ["ar"] = "لا إشارات بعد — Ctrl+D للإضافة" },
+        ["Bilah bookmark\tCtrl+Shift+O"] = new() { ["en"] = "Bookmarks bar\tCtrl+Shift+O", ["es"] = "Barra de marcadores\tCtrl+Shift+O", ["fr"] = "Barre de signets\tCtrl+Shift+O", ["de"] = "Lesezeichenleiste\tCtrl+Shift+O", ["ar"] = "شريط الإشارات\tCtrl+Shift+O" },
     };
 }

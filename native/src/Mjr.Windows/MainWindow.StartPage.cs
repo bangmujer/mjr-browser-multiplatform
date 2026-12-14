@@ -22,39 +22,23 @@ public partial class MainWindow : Window
         var history = BrowserHistoryStore.Load();
         var reading = ReadingListStore.Load();
 
-        // --- Baris cari: kolom teks + mesin pencari + suara ---
-        var searchRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 16) };
-        var searchBox = new TextBox
-        {
-            MinWidth = 360,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            ToolTip = "Cari dengan " + settings.SearchEngine + "…",
-        };
-        searchBox.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter) StartPageSearch(searchBox.Text);
-        };
-        searchRow.Children.Add(searchBox);
-        var engineBox = new ComboBox { Margin = new Thickness(8, 0, 0, 0), Width = 130 };
-        foreach (var engine in SearchEngine.All) engineBox.Items.Add(engine);
-        engineBox.SelectedItem = settings.SearchEngine;
-        engineBox.SelectionChanged += (_, _) =>
-        {
-            var s = MjrSettings.Load();
-            s.SearchEngine = engineBox.SelectedItem?.ToString() ?? "Google";
-            s.Save();
-            searchBox.ToolTip = "Cari dengan " + s.SearchEngine + "…";
-        };
-        searchRow.Children.Add(engineBox);
-        var voiceBtn = new Button { Content = "\uE720", FontFamily = (System.Windows.Media.FontFamily)FindResource("MjrIconFont"), Width = 36, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Cari dengan suara" };
-        voiceBtn.Click += async (_, _) => await StartPageVoiceSearchAsync(voiceBtn, searchBox);
-        searchRow.Children.Add(voiceBtn);
-        StartPageContent.Children.Add(searchRow);
-        StartPageContent.Children.Add(BuildPasteLinkRow());
+        // v0.8.16 ala Safari: tanpa kolom pencarian besar;
+        // pencarian lewat address pil toolbar.
+        ApplyStartPageWallpaper(settings.StartPageWallpaper);
+        var editRow = new StackPanel { Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 8) };
+        var editBtn = new Button { Content = I18n.Tr("Edit"), Padding = new Thickness(14, 4, 14, 4) };
+        editBtn.Click += (_, _) => ShowStartPageEdit();
+        editRow.Children.Add(editBtn);
+        StartPageContent.Children.Add(editRow);
 
+        var incognito = _activeTab?.IsIncognito == true;
         foreach (var section in settings.StartPageSections)
         {
             if (!section.Visible) continue;
+            // Incognito: tanpa data pribadi.
+            if (incognito && section.Id is "favorites" or "frequent" or "recent"
+                or "devicetabs" or "reading") continue;
             switch (section.Id)
             {
                 case "favorites": BuildFavoritesSection(settings); break;
@@ -66,6 +50,8 @@ public partial class MainWindow : Window
                     BuildHistorySection("Sering Dikunjungi", freq.Select(x => x.Entry).ToList(), e => $"{freq.First(x => x.Entry.Id == e.Id).Count} kunjungan");
                     break;
                 case "recommended": BuildRecommendedSection(); break;
+                case "downloads": BuildDownloadsSection(); break;
+                case "devicetabs": BuildDeviceTabsSection(settings); break;
             }
         }
 
@@ -423,5 +409,120 @@ public partial class MainWindow : Window
             row.Children.Add(delBtn);
             list.Children.Add(row);
         }
+    }
+
+    // --- v0.8.16 Start Page ala Safari ---
+    private void ApplyStartPageWallpaper(string name)
+    {
+        (string A, string B) = name switch
+        {
+            "sunset" => ("#F6C177", "#EB6F92"),
+            "ocean" => ("#7DD3FC", "#2563EB"),
+            "graphite" => ("#E5E7EB", "#9CA3AF"),
+            "none" => ("#FFFFFF", "#FFFFFF"),
+            _ => ("#A7F3D0", "#93C5FD"), // aurora
+        };
+        StartPagePanel.Background = new LinearGradientBrush(
+            (Color)ColorConverter.ConvertFromString(A),
+            (Color)ColorConverter.ConvertFromString(B),
+            new Point(0, 0), new Point(1, 1));
+    }
+
+    private void ShowStartPageEdit()
+    {
+        var settings = MjrSettings.Load();
+        var win = new Window
+        {
+            Title = I18n.Tr("Edit Halaman Awal"), Width = 380, Height = 520,
+            Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        foreach (var section in settings.StartPageSections)
+        {
+            var captured = section;
+            var check = new CheckBox
+            {
+                Content = I18n.Tr(StartPageSections.Titles.GetValueOrDefault(
+                    section.Id, section.Id)),
+                IsChecked = section.Visible,
+                Margin = new Thickness(0, 4, 0, 4),
+            };
+            check.Checked += (_, _) => SetSectionVisible(captured.Id, true);
+            check.Unchecked += (_, _) => SetSectionVisible(captured.Id, false);
+            panel.Children.Add(check);
+        }
+        panel.Children.Add(new TextBlock
+        {
+            Text = I18n.Tr("Latar belakang"), FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 14, 0, 6),
+        });
+        foreach (var wp in new[] { "aurora", "sunset", "ocean", "graphite", "none" })
+        {
+            var captured = wp;
+            var radio = new RadioButton
+            {
+                Content = wp, IsChecked = settings.StartPageWallpaper == wp,
+                Margin = new Thickness(0, 3, 0, 3),
+            };
+            radio.Checked += (_, _) =>
+            {
+                var st = MjrSettings.Load();
+                st.StartPageWallpaper = captured;
+                st.Save();
+                ApplyStartPageWallpaper(captured);
+            };
+            panel.Children.Add(radio);
+        }
+        win.Content = panel;
+        win.ShowDialog();
+        BuildStartPage();
+    }
+
+    private static void SetSectionVisible(string id, bool visible)
+    {
+        var st = MjrSettings.Load();
+        st.StartPageSections = st.StartPageSections
+            .Select(x => x.Id == id ? x with { Visible = visible } : x).ToList();
+        st.Save();
+    }
+
+    private void BuildDownloadsSection()
+    {
+        var jobs = _downloads.Jobs.TakeLast(5).Reverse().ToList();
+        if (jobs.Count == 0) return;
+        StartPageContent.Children.Add(new TextBlock
+        {
+            Text = I18n.Tr("Unduhan Terakhir"), FontSize = 16,
+            FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 8),
+        });
+        foreach (var job in jobs)
+        {
+            var btn = new Button
+            {
+                Content = job.Title, HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 0, 4), Padding = new Thickness(12, 6, 12, 6),
+            };
+            btn.Click += (_, _) => ShowPage("Downloads");
+            StartPageContent.Children.Add(btn);
+        }
+    }
+
+    private void BuildDeviceTabsSection(MjrSettings settings)
+    {
+        // Sembunyi rapi bila sync belum aktif.
+        if (settings.SyncToken.Length == 0) return;
+        StartPageContent.Children.Add(new TextBlock
+        {
+            Text = I18n.Tr("Tab Perangkat Lain"), FontSize = 16,
+            FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 8),
+        });
+        var btn = new Button
+        {
+            Content = I18n.Tr("Lihat tab perangkat lain…"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(12, 6, 12, 6),
+        };
+        btn.Click += (_, _) => ShowHandoff();
+        StartPageContent.Children.Add(btn);
     }
 }
