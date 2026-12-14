@@ -1,17 +1,12 @@
 name = "mjr-sync"
 main = "src/index.js"
-compatibility_date = "2026-12-01"
+compatibility_date = "2025-01-01"
 
-# R2: payload sync terenkripsi (ciphertext saja)
-[[r2_buckets]]
-binding = "SYNC_R2"
-bucket_name = "mjr-sync"
-
-# KV: metadata versi/waktu/perangkat per koleksi
+# R2 belum aktif di akun Cloudflare Ruslim, payload memakai KV (maks 25 MiB/nilai).
 [[kv_namespaces]]
-binding = "SYNC_KV"
-id = "GANTI_DENGAN_ID_KV_KAMU"
+binding = "SYNC_META"
+id = "909ede0ce73745ee951a8a32d84b6171"
 
-# Secret token per perangkat (jangan commit nilai asli):
-#   wrangler secret put SYNC_TOKENS
-# isi: token-perangkat-1,token-perangkat-2
+[[kv_namespaces]]
+binding = "SYNC_DATA"
+id = "f277a32c510f488aa9d62b1fe37160dd"
