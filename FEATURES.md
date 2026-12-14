@@ -1,4 +1,4 @@
-# Features — MJR Browser (multiplatform) v0.8.7 (native)
+# Features — MJR Browser (multiplatform) v0.8.8 (native)
 
 Every feature below is implemented in the code. Anything not listed here is not in the app. Features marked **not ported yet** exist in the retired Flutter app (v0.3.0) but not in the native apps.
 
