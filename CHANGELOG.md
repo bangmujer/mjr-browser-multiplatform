@@ -21,6 +21,10 @@
 - **Musik lanjutan**: antrean putar, shuffle, repeat mati/semua/satu, artwork tertanam (ID3/FLAC/MP4), mini player lintas halaman, sleep timer dengan fade.
 - **File Saya lanjutan**: penampil plist (XML+biner), hex, SQLite (parse manual hanya-baca), CSV tabel, Buka sebagai…, Favorit, Baru Dihapus (sampah aplikasi, bisa pulihkan), dan Pindah berkas. Hapus kini memindah ke Baru Dihapus, bukan permanen.
 
+### Fixed
+
+- **Crash startup v0.8.7/v0.8.8 (laporan QA Wine)**: ThemeManager memutasi `brush.Color` pada SolidColorBrush token Mjr* dari ResourceDictionary yang frozen/read-only, sehingga aplikasi crash sebelum jendela tampil. Sekarang resource brush diganti baru (pemakaian Mjr* DynamicResource), termasuk aksen Windows dan palet Premium.
+
 ### Changed
 
 - **Catatan rilis ringkas**: deskripsi halaman rilis GitHub dipotong (bullet kalimat pertama, maks 8 per seksi) dan aset berversi lama di rilis latest dibersihkan otomatis; detail lengkap tetap di CHANGELOG.md ini.
