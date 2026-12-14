@@ -19,7 +19,7 @@ public sealed class ApiTesterWindow : Window
 
     private readonly TextBox _nameBox = new() { Margin = new Thickness(0, 4, 0, 0) };
     private readonly ComboBox _methodBox = new() { Margin = new Thickness(0, 4, 0, 0), Width = 120 };
-    private readonly TextBox _urlBox = new() { Margin = new Thickness(0, 4, 0, 0), FontFamily = new System.Windows.Media.FontFamily("Consolas") };
+    private readonly TextBox _urlBox = new() { Margin = new Thickness(0, 4, 0, 0), FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI") };
     private readonly StackPanel _queryRows = new();
     private readonly StackPanel _headerRows = new();
     private readonly ComboBox _authBox = new() { Margin = new Thickness(0, 4, 0, 0), Width = 140 };
@@ -33,7 +33,7 @@ public sealed class ApiTesterWindow : Window
     private readonly TextBox _bodyBox = new()
     {
         Margin = new Thickness(0, 4, 0, 0), AcceptsReturn = true, Height = 100,
-        FontFamily = new System.Windows.Media.FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap,
+        FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI"), TextWrapping = TextWrapping.Wrap,
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
     };
     private readonly CheckBox _cookiesCheck = new() { Content = "Pakai cookie (sesi bersama)", Margin = new Thickness(0, 8, 0, 0), IsChecked = true };
@@ -41,7 +41,7 @@ public sealed class ApiTesterWindow : Window
     private readonly TextBox _respBox = new()
     {
         Margin = new Thickness(0, 4, 0, 0), IsReadOnly = true, AcceptsReturn = true, Height = 180,
-        FontFamily = new System.Windows.Media.FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap,
+        FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI"), TextWrapping = TextWrapping.Wrap,
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
     };
 
@@ -200,7 +200,7 @@ public sealed class ApiTesterWindow : Window
         var box = new TextBox
         {
             AcceptsReturn = true, Height = 64, Margin = new Thickness(0, 4, 0, 0),
-            FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+            FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI"),
             Text = string.Join("\n", pairs.Where(p => p.Key.Length > 0).Select(p => $"{p.Key}{sep} {p.Value}")),
             Tag = pairs,
         };

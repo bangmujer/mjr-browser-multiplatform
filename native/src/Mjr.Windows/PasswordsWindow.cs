@@ -78,7 +78,7 @@ public sealed class PasswordsWindow : Window
             var text = new StackPanel();
             text.Children.Add(new TextBlock { Text = e.Site, FontWeight = FontWeights.Bold });
             text.Children.Add(new TextBlock { Text = e.Username, Foreground = System.Windows.Media.Brushes.Gray });
-            text.Children.Add(new TextBlock { Text = shown ? e.Password : "••••••••", FontFamily = new System.Windows.Media.FontFamily("Consolas") });
+            text.Children.Add(new TextBlock { Text = shown ? e.Password : "••••••••", FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI") });
             Grid.SetColumn(text, 0);
             grid.Children.Add(text);
             var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };

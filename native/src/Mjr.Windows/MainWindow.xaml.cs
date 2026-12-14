@@ -2305,7 +2305,7 @@ public partial class MainWindow : Window
         Grid.SetColumn(nameStack, 1);
         grid.Children.Add(nameStack);
         var rightStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        rightStack.Children.Add(new TextBlock { Text = $"{job.Progress:P0}", HorizontalAlignment = HorizontalAlignment.Right, FontFamily = new System.Windows.Media.FontFamily("Consolas") });
+        rightStack.Children.Add(new TextBlock { Text = $"{job.Progress:P0}", HorizontalAlignment = HorizontalAlignment.Right });
         var rightText = job.Status == DownloadStatus.Downloading && job.SpeedBps > 0
             ? DownloadEngine.FormatBytes(job.SpeedBps) + "/s"
             : StatusLabel(job.Status);
@@ -3019,7 +3019,7 @@ public partial class MainWindow : Window
                     panel.Children.Add(new TextBlock
                     {
                         Text = c.Code,
-                        FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                        FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI"),
                         Background = System.Windows.Media.Brushes.LightGray,
                         Padding = new Thickness(8),
                         TextWrapping = TextWrapping.Wrap,
@@ -3066,7 +3066,7 @@ public partial class MainWindow : Window
                     tb.Inlines.Add(ir);
                     break;
                 case MarkdownParser.CodeRun c:
-                    var cr = new Run(c.Code) { FontFamily = new System.Windows.Media.FontFamily("Consolas"), Background = System.Windows.Media.Brushes.LightGray };
+                    var cr = new Run(c.Code) { FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI"), Background = System.Windows.Media.Brushes.LightGray };
                     tb.Inlines.Add(cr);
                     break;
                 case MarkdownParser.LinkRun link:

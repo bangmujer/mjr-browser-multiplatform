@@ -302,7 +302,7 @@ public partial class MainWindow
             IsReadOnly = true,
             TextWrapping = TextWrapping.Wrap,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            FontFamily = new FontFamily("Consolas"),
+            FontFamily = new FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI"),
         });
         dialog.Content = root;
         dialog.ShowDialog();
@@ -395,7 +395,7 @@ public partial class MainWindow
             TextWrapping = TextWrapping.NoWrap,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            FontFamily = new FontFamily("Consolas"),
+            FontFamily = new FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI"),
             FontSize = 12,
         });
         dialog.Content = root;

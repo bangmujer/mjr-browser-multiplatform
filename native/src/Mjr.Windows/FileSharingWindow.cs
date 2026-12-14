@@ -17,7 +17,7 @@ public sealed class FileSharingWindow : Window
     private readonly FileSharingServer _server;
     private readonly Image _qrImage = new() { Width = 240, Height = 240, Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBlock _status = new() { Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
-    private readonly TextBox _urlBox = new() { IsReadOnly = true, Margin = new Thickness(0, 12, 0, 0), TextAlignment = TextAlignment.Center, FontFamily = new System.Windows.Media.FontFamily("Consolas") };
+    private readonly TextBox _urlBox = new() { IsReadOnly = true, Margin = new Thickness(0, 12, 0, 0), TextAlignment = TextAlignment.Center, FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI") };
 
     public FileSharingWindow(IRemoteControl? remote = null)
     {

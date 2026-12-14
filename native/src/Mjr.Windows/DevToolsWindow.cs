@@ -15,13 +15,13 @@ public sealed class DevToolsWindow : Window
 {
     private readonly Func<BrowserTab?> _getActiveTab;
     private readonly ListBox _consoleList = new();
-    private readonly TextBox _replBox = new() { Margin = new Thickness(0, 4, 0, 0), FontFamily = new System.Windows.Media.FontFamily("Consolas") };
-    private readonly TextBox _replOut = new() { IsReadOnly = true, AcceptsReturn = true, Height = 80, Margin = new Thickness(0, 4, 0, 0), FontFamily = new System.Windows.Media.FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly TextBox _replBox = new() { Margin = new Thickness(0, 4, 0, 0), FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI") };
+    private readonly TextBox _replOut = new() { IsReadOnly = true, AcceptsReturn = true, Height = 80, Margin = new Thickness(0, 4, 0, 0), FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI"), TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly TextBlock _inspectInfo = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ListBox _netList = new();
-    private readonly TextBox _netDetail = new() { IsReadOnly = true, AcceptsReturn = true, Height = 160, Margin = new Thickness(0, 4, 0, 0), FontFamily = new System.Windows.Media.FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly TextBox _netDetail = new() { IsReadOnly = true, AcceptsReturn = true, Height = 160, Margin = new Thickness(0, 4, 0, 0), FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI"), TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly ListBox _resList = new();
-    private readonly TextBox _storageBox = new() { IsReadOnly = true, AcceptsReturn = true, Margin = new Thickness(0, 4, 0, 0), FontFamily = new System.Windows.Media.FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly TextBox _storageBox = new() { IsReadOnly = true, AcceptsReturn = true, Margin = new Thickness(0, 4, 0, 0), FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New, Segoe UI"), TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly TextBlock _pageInfoText = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
 
     public DevToolsWindow(Func<BrowserTab?> getActiveTab)
