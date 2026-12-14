@@ -1,0 +1,17 @@
+name = "mjr-sync"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# R2: payload sync terenkripsi (ciphertext saja)
+[[r2_buckets]]
+binding = "SYNC_R2"
+bucket_name = "mjr-sync"
+
+# KV: metadata versi/waktu/perangkat per koleksi
+[[kv_namespaces]]
+binding = "SYNC_KV"
+id = "GANTI_DENGAN_ID_KV_KAMU"
+
+# Secret token per perangkat (jangan commit nilai asli):
+#   wrangler secret put SYNC_TOKENS
+# isi: token-perangkat-1,token-perangkat-2
