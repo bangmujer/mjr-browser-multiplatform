@@ -108,3 +108,5 @@ Every feature below is implemented in the code. Anything not listed here is not 
 - Halaman awal ala Safari: dashboard seksi + wallpaper, tanpa kolom pencarian besar (v0.8.16).
 
 - Strip tab compact ala Safari Tahoe dekat address pill (v0.8.17).
+
+- Panel unduh media ala IDM di halaman video (v0.8.18).
