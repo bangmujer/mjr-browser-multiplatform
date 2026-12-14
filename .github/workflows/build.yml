@@ -14,6 +14,11 @@ jobs:
   # Windows: C# WPF (.NET 8) + CefSharp, packaged with Inno Setup.
   # Linux: C# GtkSharp (GTK 3) + CEF (CefGlue), packaged as .deb.
   # Android: Kotlin + system WebView, APK (debug-signed, no release keystore yet).
+  #
+  # Rangkaian port gap iOS->Windows (instruksi Ruslim 2026-12-15):
+  # runner WINDOWS SAJA biar cepat. Job Linux/Android dimatikan
+  # sementara (if: false) sampai Ruslim bilang lanjut; publish hanya
+  # aset Windows dan catatan rilis menyebut Linux/Android menyusul.
   build-windows-native:
     runs-on: windows-latest
     steps:
@@ -34,6 +39,7 @@ jobs:
           path: native/installer/windows/installer-out/MJRBrowser-Windows-Setup.exe
 
   build-linux-native:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +55,7 @@ jobs:
           path: MJRBrowser-linux.deb
 
   build-android-native:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +74,7 @@ jobs:
           path: android-native/app/build/outputs/apk/debug/app-debug.apk
 
   publish:
-    needs: [build-windows-native, build-linux-native, build-android-native]
+    needs: [build-windows-native]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -89,31 +96,19 @@ jobs:
         with:
           name: mjr-windows-native
           path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: mjr-linux-native
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: mjr-android-native
-          path: dist
       - run: |
           VER="${{ steps.version.outputs.version }}"
-          mv dist/app-debug.apk "dist/MJRBrowser-v$VER.apk"
+          # Windows saja selama rangkaian port gap iOS (Linux/Android
+          # menyusul). Nama tanpa versi = link rolling yang stabil;
+          # salin (bukan mv) supaya aset tanpa versi ikut tertimpa.
           mv dist/MJRBrowser-Windows-Setup.exe "dist/MJRBrowser-v$VER-Windows-Setup.exe"
-          mv dist/MJRBrowser-linux.deb "dist/MJRBrowser-v$VER-linux.deb"
-          # Nama tanpa versi = link rolling yang stabil; salin (bukan mv)
-          # supaya aset tanpa versi di rilis ikut tertimpa tiap publish.
-          # Sebelumnya hanya aset berversi yang di-upload, jadi aset tanpa
-          # versi membeku di build lama (era run #383).
-          cp "dist/MJRBrowser-v$VER.apk" dist/MJRBrowser.apk
           cp "dist/MJRBrowser-v$VER-Windows-Setup.exe" dist/MJRBrowser-Windows-Setup.exe
-          cp "dist/MJRBrowser-v$VER-linux.deb" dist/MJRBrowser-linux.deb
           ls -la dist
       # Standard release notes (see .github/scripts/make-release-body.sh):
       # What's New / Improvements / Bug Fixes come from CHANGELOG.md,
       # Downloads list the real assets, Full Changelog compares tags.
       - run: |
+          export RELEASE_ASSETS="$(ls dist)"
           bash .github/scripts/make-release-body.sh "v${{ steps.version.outputs.version }}" "${{ steps.version.outputs.version }}" "${{ steps.version.outputs.prev_tag }}" "${{ steps.version.outputs.prerelease }}" > body-v.md
           bash .github/scripts/make-release-body.sh "latest" "${{ steps.version.outputs.version }}" "${{ steps.version.outputs.prev_tag }}" "${{ steps.version.outputs.prerelease }}" > body-latest.md
           cat body-v.md
@@ -124,24 +119,30 @@ jobs:
           body_path: body-v.md
           prerelease: ${{ steps.version.outputs.prerelease }}
           files: |
-            dist/MJRBrowser-v${{ steps.version.outputs.version }}.apk
             dist/MJRBrowser-v${{ steps.version.outputs.version }}-Windows-Setup.exe
-            dist/MJRBrowser-v${{ steps.version.outputs.version }}-linux.deb
-            dist/MJRBrowser.apk
             dist/MJRBrowser-Windows-Setup.exe
-            dist/MJRBrowser-linux.deb
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: "MJR Browser latest"
           body_path: body-latest.md
           files: |
-            dist/MJRBrowser-v${{ steps.version.outputs.version }}.apk
             dist/MJRBrowser-v${{ steps.version.outputs.version }}-Windows-Setup.exe
-            dist/MJRBrowser-v${{ steps.version.outputs.version }}-linux.deb
-            dist/MJRBrowser.apk
             dist/MJRBrowser-Windows-Setup.exe
-            dist/MJRBrowser-linux.deb
+      # Bersihkan aset berversi lama di rilis latest (action-gh-release
+      # tidak menghapusnya; latest sempat menumpuk 9 aset).
+      - name: Clean old versioned assets from latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${{ steps.version.outputs.version }}"
+          gh release view latest --json assets --jq '.assets[].name' \
+            | grep -E '^MJRBrowser-v[0-9]+\.[0-9]+\.[0-9]+' \
+            | grep -v "^MJRBrowser-v$VER" \
+            | while read -r asset; do
+                echo "deleting $asset"
+                gh release delete-asset latest "$asset" --yes || true
+              done
       # action-gh-release memperbarui rilis `latest` tapi TIDAK memindahkan
       # tag git `latest` (tag sempat basi di v0.1.1) — pindahkan manual.
       - name: Move latest tag to this release
