@@ -1,19 +1,21 @@
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using Mjr.Core;
 
 namespace Mjr.Windows;
 
 /// <summary>
-/// Kerangka i18n 6 bahasa (port bahasa UI iOS): id, en, es, fr,
-/// de, ar (RTL). CAKUPAN JUJUR batch ini: HANYA label menu titik
-/// tiga + sidebar utama yang diterjemahkan. Seluruh string lain
-/// di app masih Bahasa Indonesia hard-coded — menerjemahkan
-/// semuanya adalah pekerjaan terpisah per permukaan, jangan
-/// klaim "UI 6 bahasa" sebelum itu selesai.
-/// Pilihan tersimpan di MjrSettings.UiLanguage; berlaku sesudah
-/// restart (menu dibangun ulang tiap dibuka, jadi menu langsung
-/// ikut; sidebar perlu restart karena labelnya di XAML).
-/// Arab: IsRtl true — Muse utama menyetel FlowDirection root
-/// RightToLeft bila ar; layout sidebar/toolbar belum diaudit RTL.
+/// i18n 6 bahasa UI penuh (v0.8.12, port bahasa UI iOS): id, en,
+/// es, fr, de, ar (RTL). Dua jalur: kunci menu/sidebar (T) dan
+/// kamus teks-sumber Indonesia (Tr/ApplyTo, I18nStrings.cs) yang
+/// menerjemahkan seluruh pohon visual tanpa restart — teks asli
+/// diingat per elemen supaya ganti bahasa bolak-balik bersih.
+/// Teks dinamis berinterpolasi (mis. "3 unduhan") tidak diterjemahkan
+/// kata-per-kata; label statis di sekitarnya iya.
+/// Pilihan tersimpan di MjrSettings.UiLanguage. Arab: FlowDirection
+/// root RightToLeft.
 /// </summary>
 public static class I18n
 {
@@ -55,6 +57,69 @@ public static class I18n
         if (Dictionaries["id"].TryGetValue(key, out var fallback))
             return fallback;
         return key;
+    }
+
+    /// <summary>Terjemahkan teks UI sumber (Indonesia) ke bahasa
+    /// aktif; tidak dikenal = teks apa adanya.</summary>
+    public static string Tr(string source)
+    {
+        if (Current == "id") return source;
+        return I18nStrings.Source.TryGetValue(source, out var row)
+            && row.TryGetValue(Current, out var text) ? text : source;
+    }
+
+    private static readonly ConditionalWeakTable<DependencyObject, string>
+        Originals = new();
+
+    /// <summary>Terapkan bahasa aktif ke seluruh pohon visual:
+    /// TextBlock, ContentControl (Button/CheckBox/TabItem),
+    /// MenuItem, HeaderedContentControl, ToolTip teks.</summary>
+    public static void ApplyTo(DependencyObject root)
+    {
+        void SetText(DependencyObject el, string? current,
+            Action<string> setter)
+        {
+            if (current == null) return;
+            if (!Originals.TryGetValue(el, out var original))
+            {
+                original = current;
+                Originals.Add(el, original);
+            }
+            setter(Tr(original));
+        }
+        void Walk(DependencyObject el)
+        {
+            switch (el)
+            {
+                case TextBlock tb:
+                    SetText(tb, tb.Text, v => tb.Text = v);
+                    break;
+                case MenuItem mi:
+                    if (mi.Header is string mh)
+                        SetText(mi, mh, v => mi.Header = v);
+                    foreach (var item in mi.Items)
+                        if (item is DependencyObject d) Walk(d);
+                    break;
+                case HeaderedContentControl hc:
+                    if (hc.Header is string hh)
+                        SetText(hc, hh, v => hc.Header = v);
+                    break;
+                case ContentControl cc:
+                    if (cc.Content is string cs)
+                        SetText(cc, cs, v => cc.Content = v);
+                    break;
+            }
+            if (el is FrameworkElement fe && fe.ToolTip is string tip)
+                SetText(fe, tip, v => fe.ToolTip = v);
+            var count = VisualTreeHelper.GetChildrenCount(el);
+            for (var i = 0; i < count; i++)
+                Walk(VisualTreeHelper.GetChild(el, i));
+            if (el is Panel panel)
+                foreach (UIElement child in panel.Children)
+                    if (VisualTreeHelper.GetParent(child) == null)
+                        Walk(child);
+        }
+        Walk(root);
     }
 
     private static readonly Dictionary<string, Dictionary<string, string>>

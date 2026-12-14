@@ -1,53 +1,106 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using Mjr.Core;
+using Windows.Security.Credentials.UI;
 
 namespace Mjr.Windows;
 
 /// <summary>
 /// Gerbang buka PasswordsWindow (port BiometricAuth iOS → Windows).
-///
-/// BATAS JUJUR Windows Hello: UserConsentVerifier adalah API WinRT
-/// (Windows.Security.Credentials.UI). Proyek ini TFM-nya
-/// net8.0-windows polos (Mjr.Windows.csproj baris 5) — proyeksi
-/// WinRT TIDAK tersedia di TFM itu. Hello asli butuh salah satu:
-///   1. TFM diganti net8.0-windows10.0.19041.0 (keputusan Muse
-///      utama; CefSharp/WPF tetap jalan, tapi target OS minimum
-///      naik dan publish/CI harus diverifikasi ulang), atau
-///   2. paket Microsoft.Windows.CsWinRT + proyeksi manual.
-/// Selama itu belum dilakukan, yang jalan adalah PIN aplikasi
-/// (PBKDF2-SHA256, salt acak, disimpan di MjrSettings) — BUKAN
-/// Windows Hello, dan UI tidak boleh mengklaim Hello.
-/// TryWindowsHelloAsync di bawah adalah titik sambungnya: hari ini
-/// selalu mengembalikan Unavailable dengan alasan, tidak pura-pura.
+/// Windows Hello ASLI sejak v0.8.12: TFM net8.0-windows10.0.19041.0
+/// memberi proyeksi WinRT; UserConsentVerifier dipanggil lewat
+/// interop IInitializeWithWindow (proses desktop non-packaged butuh
+/// HWND pemilik). Syarat jujur: PIN/biometrik Windows harus sudah
+/// terdaftar di Settings Windows; bila Hello tidak tersedia atau
+/// ditolak, fallback PIN aplikasi (PBKDF2-SHA256 210k).
 /// </summary>
 public static class HelloGate
 {
     public enum HelloResult { Verified, Cancelled, Unavailable }
 
-    /// <summary>Titik sambung Windows Hello asli. Belum aktif:
-    /// butuh TFM windows10.0.19041.0 atau CsWinRT (lihat ringkasan
-    /// kelas). Mengembalikan Unavailable secara jujur.</summary>
-    public static Task<HelloResult> TryWindowsHelloAsync(string reason)
+    [ComImport]
+    [Guid("3E68D4BD-7135-4D10-8018-9FB6D9F33FA1")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIInspectable)]
+    private interface IUserConsentVerifierInterop
     {
-        // Implementasi sesudah TFM naik (referensi untuk Muse utama):
-        //   var availability = await UserConsentVerifier
-        //       .CheckAvailabilityAsync();
-        //   if (availability != UserConsentVerifierAvailability.Available)
-        //       return HelloResult.Unavailable;
-        //   var result = await UserConsentVerifier
-        //       .RequestVerificationAsync(reason);
-        //   return result == UserConsentVerificationResult.Verified
-        //       ? HelloResult.Verified : HelloResult.Cancelled;
-        // Catatan: dari proses desktop non-packaged, dialog Hello
-        // butuh HWND pemilik via IInitializeWithWindow interop
-        // (UserConsentVerifierInterop.RequestVerificationForWindowAsync).
-        _ = reason;
-        return Task.FromResult(HelloResult.Unavailable);
+        [PreserveSig]
+        int RequestVerificationForWindowAsync(
+            IntPtr appWindow,
+            [MarshalAs(UnmanagedType.HString)] string message,
+            [In] ref Guid riid,
+            out IntPtr asyncOperation);
     }
 
-    // --- PIN aplikasi (yang benar-benar jalan hari ini) ---
+    [DllImport("api-ms-win-core-winrt-l1-1-0.dll",
+        PreserveSig = true, CharSet = CharSet.Unicode)]
+    private static extern int RoGetActivationFactory(
+        IntPtr activatableClassId, ref Guid iid, out IntPtr factory);
+
+    [DllImport("api-ms-win-core-winrt-string-l1-1-0.dll",
+        PreserveSig = true, CharSet = CharSet.Unicode)]
+    private static extern int WindowsCreateString(
+        string sourceString, int length, out IntPtr hstring);
+
+    [DllImport("api-ms-win-core-winrt-string-l1-1-0.dll",
+        PreserveSig = true)]
+    private static extern int WindowsDeleteString(IntPtr hstring);
+
+    /// <summary>Windows Hello asli. Unavailable bila perangkat/PIN
+    /// Windows tidak terdaftar atau API gagal — pemanggil lanjut PIN.</summary>
+    public static async Task<HelloResult> TryWindowsHelloAsync(
+        Window owner, string reason)
+    {
+        try
+        {
+            var availability = await UserConsentVerifier
+                .CheckAvailabilityAsync();
+            if (availability != UserConsentVerifierAvailability.Available)
+                return HelloResult.Unavailable;
+            var hwnd = new WindowInteropHelper(owner).Handle;
+            const string className =
+                "Windows.Security.Credentials.UI.UserConsentVerifier";
+            if (WindowsCreateString(className, className.Length,
+                    out var hstr) != 0)
+                return HelloResult.Unavailable;
+            try
+            {
+                var iidInterop = typeof(IUserConsentVerifierInterop).GUID;
+                if (RoGetActivationFactory(hstr, ref iidInterop,
+                        out var factoryPtr) != 0)
+                    return HelloResult.Unavailable;
+                var interop = (IUserConsentVerifierInterop)
+                    Marshal.GetObjectForIUnknown(factoryPtr);
+                Marshal.Release(factoryPtr);
+                var iidOp = new Guid(
+                    "DF2F9F94-4198-5839-BA4A-34B9E5D7C40E");
+                var hr = interop.RequestVerificationForWindowAsync(
+                    hwnd, reason, ref iidOp, out var opPtr);
+                if (hr != 0 || opPtr == IntPtr.Zero)
+                    return HelloResult.Unavailable;
+                var op = WinRT.MarshalInterface<
+                    global::Windows.Foundation.IAsyncOperation<
+                        UserConsentVerificationResult>>.FromAbi(opPtr);
+                Marshal.Release(opPtr);
+                var result = await op;
+                return result == UserConsentVerificationResult.Verified
+                    ? HelloResult.Verified
+                    : HelloResult.Cancelled;
+            }
+            finally
+            {
+                WindowsDeleteString(hstr);
+            }
+        }
+        catch
+        {
+            return HelloResult.Unavailable;
+        }
+    }
+
+    // --- PIN aplikasi (fallback bila Hello tidak tersedia) ---
     public static bool HasPin(MjrSettings s) =>
         !string.IsNullOrEmpty(s.PasswordsPinHash);
 
@@ -78,12 +131,12 @@ public static class HelloGate
         }
     }
 
-    /// <summary>Minta izin buka kata sandi: Hello bila tersedia
-    /// (belum), lalu PIN bila terpasang, lalu tawarkan pasang PIN.
+    /// <summary>Minta izin buka kata sandi: Hello bila tersedia,
+    /// lalu PIN bila terpasang, lalu tawarkan pasang PIN.
     /// Mengembalikan true bila boleh membuka PasswordsWindow.</summary>
     public static async Task<bool> RequestUnlockAsync(Window owner)
     {
-        var hello = await TryWindowsHelloAsync(
+        var hello = await TryWindowsHelloAsync(owner,
             "Buka kata sandi tersimpan MJR Browser");
         if (hello == HelloResult.Verified) return true;
         if (hello == HelloResult.Cancelled) return false;
@@ -93,7 +146,7 @@ public static class HelloGate
         {
             var choice = MessageBox.Show(owner,
                 "Kata sandi belum dikunci PIN. Pasang PIN sekarang?\n\n"
-                + "(Windows Hello belum aktif di build ini.)",
+                + "(Windows Hello tidak tersedia — daftarkan PIN/biometrik di Settings Windows untuk memakai Hello.)",
                 "Kunci Kata Sandi",
                 MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
             if (choice == MessageBoxResult.Cancel) return false;

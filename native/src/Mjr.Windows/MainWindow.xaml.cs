@@ -45,6 +45,7 @@ public partial class MainWindow : Window
         InitMusicExt();
         InterfaceScale.Apply(RootGrid, InterfaceScale.Load());
         if (I18n.IsRtl) RootGrid.FlowDirection = FlowDirection.RightToLeft;
+        Loaded += (_, _) => I18n.ApplyTo(RootGrid);
         // CefSharp butuh Cef.Initialize sekali sebelum browser dipakai.
         // Dipanggil di sini karena XAML membuat ChromiumWebBrowser saat load.
         var settings = new CefSettings
@@ -3816,7 +3817,8 @@ public partial class MainWindow : Window
             I18n.SetLanguage(tag);
             RootGrid.FlowDirection = I18n.IsRtl
                 ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-            StatusText.Text = "Bahasa diubah; berlaku penuh sesudah restart.";
+            I18n.ApplyTo(RootGrid);
+            StatusText.Text = I18n.Tr("Bahasa diubah.");
         }
     }
 
