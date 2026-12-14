@@ -38,7 +38,14 @@ object MeterTextLines {
         var current = StringBuilder()
         fun flush() {
             if (current.isNotEmpty()) {
-                val run = current.toString()
+                // v0.8.7: buang pemisah ekor ("88," → "88") SEBELUM cek
+                // valid — sebelumnya run berakhiran pemisah selalu
+                // ditolak isValidRun dan pemotongan di bawah tidak
+                // pernah tercapai untuk kasus itu.
+                var run = current.toString()
+                while (run.isNotEmpty() && (run.last() == '.' || run.last() == ',')) {
+                    run = run.dropLast(1)
+                }
                 if (isValidRun(run) && (best == null || run.length > best!!.length)) {
                     best = run
                 }

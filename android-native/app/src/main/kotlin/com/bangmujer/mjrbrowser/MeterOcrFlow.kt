@@ -59,6 +59,9 @@ import java.util.concurrent.Executors
  */
 class MeterOcrFlow(
     context: Context,
+    // Nonce bridge per WebView (v0.8.7) — diteruskan ke attachMeter
+    // supaya pesan meter sah terbawa nonce prelude injeksi.
+    private val bridgeNonce: String,
     private val onFill: (MeterRequest, List<String>) -> Unit,
     private val onDone: (MeterRequest) -> Unit
 ) {
@@ -97,7 +100,7 @@ class MeterOcrFlow(
     fun syncBridgeForUrl(webView: WebView, url: String) {
         if (isInspectionUrl(url)) {
             if (!bridgeAttached) {
-                MjrJsBridge.attachMeter(webView) { json -> onBridgeMessage(json) }
+                MjrJsBridge.attachMeter(webView, bridgeNonce) { json -> onBridgeMessage(json) }
                 bridgeAttached = true
             }
         } else if (bridgeAttached) {

@@ -6,15 +6,15 @@ import android.view.KeyEvent
  * Cerminan Kotlin dari Mjr.Core.KeyboardShortcuts (v0.8.2, parity iOS
  * Cmd+ → Ctrl+). Keduanya harus sama — perubahan di satu sisi wajib
  * dicerminkan di sisi lain + diuji di kedua harness.
- * Sidebar (Cmd+Shift+B di Mac) sengaja tidak ada: multiplatform
- * desktop tidak punya sidebar ala Floating Chrome Mac.
+ * Ctrl+Shift+B = tampil/sembunyi sidebar (v0.8.7; di Android tidak
+ * ada sidebar, aksinya diabaikan handler).
  */
 enum class ShortcutAction {
     NewTab, CloseTab, ReopenClosedTab, NewIncognitoTab, NewDownload,
     Reload, HardReload, FocusAddress, Find, Bookmark, Print,
     GoBack, GoForward, Downloads, Settings,
     ZoomIn, ZoomOut, ZoomReset, ToggleDevTools,
-    PrevTab, NextTab, SwitchTab
+    PrevTab, NextTab, SwitchTab, ToggleSidebar
 }
 
 data class ShortcutMatch(val action: ShortcutAction, val tabIndex: Int = 0)
@@ -34,6 +34,7 @@ object KeyboardShortcuts {
                 "t" -> ShortcutMatch(ShortcutAction.ReopenClosedTab)
                 "r" -> ShortcutMatch(ShortcutAction.HardReload)
                 "n" -> ShortcutMatch(ShortcutAction.NewIncognitoTab)
+                "b" -> ShortcutMatch(ShortcutAction.ToggleSidebar)
                 "i", "c" -> ShortcutMatch(ShortcutAction.ToggleDevTools)
                 else -> null
             }

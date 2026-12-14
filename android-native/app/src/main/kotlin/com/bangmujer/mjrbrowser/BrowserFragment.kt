@@ -146,7 +146,9 @@ class BrowserFragment : Fragment() {
         } catch (_: Exception) { }
         // Bridge JS → Kotlin (MjrLog/MjrMedia/MjrShare) + skrip bersama MJR.
         // MjrLog: pertama forensik (rekaman jaringan dll.), sisanya log biasa.
-        MjrJsBridge.attach(
+        // v0.8.7: attach membuat nonce bridge per WebView; nonce yang
+        // sama diteruskan ke prelude injeksi + bridge meter.
+        val bridgeNonce = MjrJsBridge.attach(
             webView,
             onLog = { msg -> ForensicStore.recordFromJson(msg, activeTabId()) },
             onMedia = { json ->
@@ -166,6 +168,7 @@ class BrowserFragment : Fragment() {
         // lewat __mjrMeterDone; AVG tidak pernah dikirim ke form.
         meterOcrFlow = MeterOcrFlow(
             requireContext(),
+            bridgeNonce = bridgeNonce,
             onFill = { req, values ->
                 evalPageJsAsync(MeterFillScript.buildFillScript(req, values))
             },
@@ -187,7 +190,8 @@ class BrowserFragment : Fragment() {
             MjrJsBridge.buildInjectionScript(
                 requireContext(),
                 enabledFiles = enabledBuiltinFiles,
-                customScripts = userscripts.enabledCustomSources()
+                customScripts = userscripts.enabledCustomSources(),
+                bridgeNonce = bridgeNonce
             )
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
@@ -794,6 +798,8 @@ class BrowserFragment : Fragment() {
                 val t = tabs.getOrNull(match.tabIndex - 1)
                 if (t != null) switchTab(t)
             }
+            // v0.8.7: sidebar hanya desktop; Android tidak punya sidebar.
+            ShortcutAction.ToggleSidebar -> Unit
         }
         return true
     }
@@ -1913,9 +1919,18 @@ class BrowserFragment : Fragment() {
     /** Isi otomatis kata sandi untuk host halaman saat ini. */
     private fun autofillForCurrentHost() {
         val url = currentUrl
-        val host = try { android.net.Uri.parse(url).host ?: "" } catch (_: Exception) { "" }
+        val uri = try { android.net.Uri.parse(url) } catch (_: Exception) { null }
+        val host = uri?.host ?: ""
         if (host.isEmpty()) {
             binding.addressBar.hint = "Tidak ada halaman yang dibuka."
+            return
+        }
+        // v0.8.7 (audit keamanan): jangan isi kata sandi ke halaman
+        // HTTP (pengecualian loopback) — pola sama seperti desktop.
+        val scheme = uri?.scheme?.lowercase() ?: ""
+        val loopback = host == "localhost" || host == "127.0.0.1" || host == "::1"
+        if (scheme != "https" && !(scheme == "http" && loopback)) {
+            binding.addressBar.hint = "Kata sandi hanya diisi di halaman HTTPS."
             return
         }
         val entries = PasswordStore.forHost(host)
