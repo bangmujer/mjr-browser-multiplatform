@@ -103,8 +103,61 @@ public sealed class FileSharingServer : IDisposable
 
     private static string NewToken()
     {
-        var bytes = RandomNumberGenerator.GetBytes(4);
+        // v0.8.7 (audit keamanan): 16 byte (128-bit) — token lama
+        // 4 byte bisa di-brute-force di WiFi bersama.
+        var bytes = RandomNumberGenerator.GetBytes(16);
         return Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+
+    // --- Rate-limit percobaan token per IP (v0.8.7) ---
+    // 10 kegagalan dalam 5 menit → IP diblokir 5 menit (429), token
+    // benar pun ditolak selama blokir. Sukses membersihkan catatan.
+    private const int MaxTokenFailures = 10;
+    private static readonly TimeSpan TokenFailureWindow = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan TokenBlockDuration = TimeSpan.FromMinutes(5);
+    private readonly object _tokenGateLock = new();
+    private readonly Dictionary<string, (int Count, DateTime WindowStart, DateTime BlockedUntil)>
+        _tokenFailures = new();
+
+    private bool IsTokenBlocked(string remoteIp)
+    {
+        lock (_tokenGateLock)
+        {
+            return _tokenFailures.TryGetValue(remoteIp, out var rec)
+                && rec.BlockedUntil > DateTime.UtcNow;
+        }
+    }
+
+    private void RecordTokenFailure(string remoteIp)
+    {
+        lock (_tokenGateLock)
+        {
+            var now = DateTime.UtcNow;
+            if (!_tokenFailures.TryGetValue(remoteIp, out var rec)
+                || now - rec.WindowStart > TokenFailureWindow)
+            {
+                rec = (0, now, DateTime.MinValue);
+            }
+            rec.Count++;
+            if (rec.Count >= MaxTokenFailures)
+                rec.BlockedUntil = now + TokenBlockDuration;
+            _tokenFailures[remoteIp] = rec;
+        }
+    }
+
+    private void ClearTokenFailures(string remoteIp)
+    {
+        lock (_tokenGateLock) _tokenFailures.Remove(remoteIp);
+    }
+
+    /// <summary>Banding token waktu-tetap (hash dulu supaya panjang
+    /// beda tidak membocorkan lewat timing/early-exit).</summary>
+    private bool TokenMatches(string? candidate)
+    {
+        if (string.IsNullOrEmpty(candidate) || Token.Length == 0) return false;
+        var a = SHA256.HashData(Encoding.UTF8.GetBytes(candidate));
+        var b = SHA256.HashData(Encoding.UTF8.GetBytes(Token));
+        return CryptographicOperations.FixedTimeEquals(a, b);
     }
 
     private static IPAddress? FindLanAddress()
@@ -198,25 +251,37 @@ public sealed class FileSharingServer : IDisposable
                         left -= n;
                     }
                 }
-                await RespondAsync(stream, method, rawTarget, authHeader, token);
+                var remoteIp = (client.Client.RemoteEndPoint as IPEndPoint)
+                    ?.Address.ToString() ?? "?";
+                await RespondAsync(stream, method, rawTarget, authHeader, remoteIp, token);
             }
             catch { /* koneksi putus di tengah — abaikan */ }
         }
     }
 
-    private async Task RespondAsync(NetworkStream stream, string method, string rawTarget, string? authHeader, CancellationToken token)
+    private async Task RespondAsync(NetworkStream stream, string method, string rawTarget, string? authHeader, string remoteIp, CancellationToken token)
     {
         var uri = new Uri("http://x" + rawTarget);
         var query = ParseQuery(uri.Query);
+        // Rate-limit dulu: IP yang sedang diblokir ditolak sebelum
+        // token dicek (v0.8.7).
+        if (IsTokenBlocked(remoteIp))
+        {
+            await SendTextAsync(stream, 429, "Too Many Requests",
+                "Terlalu banyak percobaan token. Coba lagi nanti.", token);
+            return;
+        }
         // Token lewat ?token= ATAU header Authorization: Bearer (port iOS).
-        var tokenOk = (query.TryGetValue("token", out var tokenValue) && tokenValue == Token)
+        var tokenOk = (query.TryGetValue("token", out var tokenValue) && TokenMatches(tokenValue))
             || (authHeader != null && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-                && authHeader["Bearer ".Length..].Trim() == Token);
+                && TokenMatches(authHeader["Bearer ".Length..].Trim()));
         if (!tokenOk)
         {
+            RecordTokenFailure(remoteIp);
             await SendTextAsync(stream, 403, "Forbidden", "Token tidak valid.", token);
             return;
         }
+        ClearTokenFailures(remoteIp);
         var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Select(s => Uri.UnescapeDataString(s)).ToList();
         if (segments.Any(s => s == ".." || s.Contains('/') || s.Contains('\\')))

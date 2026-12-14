@@ -111,3 +111,17 @@ public static class AutofillScript
         return sb.ToString();
     }
 }
+
+/// <summary>Kebijakan skema autofill (v0.8.7, audit keamanan
+/// 2026-12-14): kata sandi hanya diisi ke halaman HTTPS, atau HTTP
+/// loopback (dev lokal). Halaman HTTP host yang sama tetap ditolak —
+/// kredensial bisa disadap/di-MITM di jaringan lokal.</summary>
+public static class AutofillPolicy
+{
+    public static bool IsSchemeAllowed(Uri uri)
+    {
+        if (uri.Scheme == Uri.UriSchemeHttps) return true;
+        if (uri.Scheme != Uri.UriSchemeHttp) return false;
+        return uri.IsLoopback;
+    }
+}

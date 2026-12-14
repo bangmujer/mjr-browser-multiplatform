@@ -47,6 +47,11 @@ public sealed class MjrSettings
     /// <summary>Gestur sentuh (v0.8.2, port iOS gestureEdgeSwipe): geser tepi back/forward + tarik refresh di Android. Default nyala; di desktop tidak berpengaruh (Chromium mengatur navigasi sentuh sendiri).</summary>
     public bool GesturesEnabled { get; set; } = true;
 
+    /// <summary>Keadaan sidebar desktop (v0.8.7 redesign H1):
+    /// 0 = penuh, 1 = rel ikon saja, 2 = sembunyi total.
+    /// Diingat antar-restart; Android mengabaikan.</summary>
+    public int SidebarState { get; set; }
+
     /// <summary>HTTPS-Only (ronde 2 F6a, default mati = perilaku lama): naikkan navigasi http -&gt; https di titik masuk navigasi; localhost/LAN/IP privat + daftar pengecualian tidak dinaikkan.</summary>
     public bool HttpsOnlyEnabled { get; set; }
     /// <summary>Pengecualian HTTPS-Only: host (cocok persis/subdomain).</summary>

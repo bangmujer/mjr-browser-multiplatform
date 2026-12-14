@@ -69,15 +69,23 @@ public static class BrowserScripts
     /// tracking-protection.js (ronde 2 F6b); false = skrip itu
     /// terinjeksikan tapi tidak aktif. Selalu diawali helper __mjrEval untuk
     /// eval JS berbalikan-nilai di Linux (CefGlue tidak punya
-    /// EvaluateScriptAsync — hasilnya diposting balik lewat MjrLog).</summary>
+    /// EvaluateScriptAsync — hasilnya diposting balik lewat MjrLog).
+    /// bridgeNonce (v0.8.7, audit keamanan): nonce per tab; bila diisi,
+    /// prelude membungkus kelima channel Mjr* supaya tiap pesan membawa
+    /// nonce di closure (tidak terbaca skrip halaman) dan sisi native
+    /// menolak pesan tanpa nonce — situs jahat tidak bisa spoof
+    /// media/share/forensik atau menyelesaikan EvalAsync.</summary>
     public static string BuildInjectionScript(
         double chromeHeightPx = 64, bool compressPhotos = true,
         string timerMode = "both", bool autoClickGetLink = true,
         IReadOnlySet<string>? enabledBuiltins = null,
         IEnumerable<string>? customScripts = null,
-        bool trackingProtectionStrict = false)
+        bool trackingProtectionStrict = false,
+        string? bridgeNonce = null)
     {
-        var parts = new List<string>(OrderedFiles.Length + 2);
+        var parts = new List<string>(OrderedFiles.Length + 3);
+        if (!string.IsNullOrEmpty(bridgeNonce))
+            parts.Add(BridgeWrapPreludeJs.Replace("__BRIDGE_NONCE__", bridgeNonce));
         parts.Add(EvalHelperJs);
         if (trackingProtectionStrict) parts.Add("window.__mjrTrackingStrict = true;");
         foreach (var file in OrderedFiles)
@@ -115,4 +123,60 @@ public static class BrowserScripts
           };
         })();
         """;
+
+    /// <summary>Prelude pembungkus channel (v0.8.7): menangkap objek
+    /// bound asli Mjr* ke closure, mengganti window.Mjr* dengan
+    /// pembungkus yang menyisipkan nonce per tab di depan payload.
+    /// Nonce hanya hidup di closure ini — skrip halaman yang memanggil
+    /// channel sesudah injeksi otomatis terbawa nonce, sedangkan
+    /// panggilan langsung ke objek asli (disimpan sebelum injeksi,
+    /// atau ditebak) tidak punya nonce dan ditolak sisi native.
+    /// Placeholder __BRIDGE_NONCE__ diganti nonce hex per tab.</summary>
+    public const string BridgeWrapPreludeJs = """
+        (function () {
+          try {
+            var n = "__BRIDGE_NONCE__";
+            ["MjrLog", "MjrMedia", "MjrShare", "MjrDevTools", "MjrMeterOCR"].forEach(function (name) {
+              var orig = window[name];
+              if (!orig || typeof orig.postMessage !== "function" || orig.__mjrWrapped) return;
+              var wrapped = {
+                postMessage: function (m) { try { orig.postMessage(n + "\n" + m); } catch (e) {} }
+              };
+              wrapped.__mjrWrapped = true;
+              try { window[name] = wrapped; } catch (e) {}
+            });
+          } catch (e) {}
+        })();
+        """;
+}
+
+/// <summary>Nonce bridge JS → native per tab (v0.8.7, audit keamanan
+/// 2026-12-14): channel Mjr* terekspos ke semua situs, jadi tiap pesan
+/// sah wajib diawali nonce yang hanya diketahui prelude injeksi
+/// (closure) dan sisi native. Pesan tanpa nonce yang cocok dibuang.</summary>
+public static class BridgeNonce
+{
+    /// <summary>Nonce baru: 16 byte acak kriptografis, hex 32 karakter.</summary>
+    public static string Generate() =>
+        Convert.ToHexString(
+            System.Security.Cryptography.RandomNumberGenerator.GetBytes(16))
+            .ToLowerInvariant();
+
+    /// <summary>Validasi + kupas nonce di depan pesan
+    /// ("&lt;nonce&gt;\n&lt;payload&gt;"). Perbandingan waktu-tetap.
+    /// False = pesan bukan dari skrip injeksi MJR, buang.</summary>
+    public static bool TryUnwrap(string message, string nonce, out string payload)
+    {
+        payload = "";
+        if (string.IsNullOrEmpty(nonce) || message.Length <= nonce.Length)
+            return false;
+        if (message[nonce.Length] != '\n') return false;
+        var given = System.Text.Encoding.ASCII.GetBytes(message[..nonce.Length]);
+        var expected = System.Text.Encoding.ASCII.GetBytes(nonce);
+        if (!System.Security.Cryptography.CryptographicOperations
+                .FixedTimeEquals(given, expected))
+            return false;
+        payload = message[(nonce.Length + 1)..];
+        return true;
+    }
 }

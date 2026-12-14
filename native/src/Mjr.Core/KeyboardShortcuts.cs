@@ -25,6 +25,7 @@ public enum ShortcutAction
     PrevTab,
     NextTab,
     SwitchTab,
+    ToggleSidebar,
 }
 
 /// <summary>Hasil pemetaan satu tombol: aksi + (untuk SwitchTab) nomor tab 1-5.</summary>
@@ -35,8 +36,8 @@ public readonly record struct ShortcutMatch(ShortcutAction Action, int TabIndex 
 /// Dipakai handler Windows (WPF + CefSharp IKeyboardHandler), Linux
 /// (Gtk KeyPressEvent + CefGlue CefKeyboardHandler), dan Android
 /// (cerminan Kotlin di KeyboardShortcuts.kt — keduanya harus sama).
-/// Sidebar (Cmd+Shift+B di Mac) sengaja tidak ada: multiplatform
-/// desktop tidak punya sidebar ala Floating Chrome Mac.
+/// Ctrl+Shift+B = tampil/sembunyi sidebar (v0.8.7 redesign H1;
+/// sebelumnya dilewati karena desktop belum punya sidebar 3 keadaan).
 /// </summary>
 public static class KeyboardShortcuts
 {
@@ -48,6 +49,7 @@ public static class KeyboardShortcuts
     {
         0x54 => "t", 0x57 => "w", 0x52 => "r", 0x4C => "l", 0x46 => "f",
         0x44 => "d", 0x50 => "p", 0x4E => "n", 0x4A => "j", 0x49 => "i", 0x43 => "c",
+        0x42 => "b",
         0x30 => "0", 0x31 => "1", 0x32 => "2", 0x33 => "3", 0x34 => "4", 0x35 => "5",
         0xDB => "[", 0xDD => "]", 0xBC => ",", 0xBD => "-", 0xBB => "=",
         0x25 => "left", 0x27 => "right", 0x7B => "f12",
@@ -76,6 +78,7 @@ public static class KeyboardShortcuts
                 "t" => new(ShortcutAction.ReopenClosedTab),
                 "r" => new(ShortcutAction.HardReload),
                 "n" => new(ShortcutAction.NewIncognitoTab),
+                "b" => new(ShortcutAction.ToggleSidebar),
                 "i" or "c" => new(ShortcutAction.ToggleDevTools),
                 _ => null,
             };
