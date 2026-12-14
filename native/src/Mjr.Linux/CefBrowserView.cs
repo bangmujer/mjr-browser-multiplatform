@@ -332,6 +332,13 @@ public sealed class CefBrowserView : DrawingArea
                 ShareRequested?.Invoke(payload);
                 break;
             case "MjrLog":
+                if (payload.StartsWith("MJR_BLOCKSTAT|", StringComparison.Ordinal))
+                {
+                    var parts = payload.Split('|');
+                    if (parts.Length == 3)
+                        BlockStatsStore.Record(parts[1], parts[2]);
+                    break;
+                }
                 if (ForensicStore.Instance.RecordFromJson(payload, Scope))
                 {
                     MjrDebug.Log("forensic recorded");
