@@ -94,6 +94,11 @@ public partial class MainWindow : Window
         RefreshHistory();
         BuildToolsPage();
         InitAi();
+        // v0.8.7 redesign H1: label versi dari sumber tunggal,
+        // keadaan sidebar dipulihkan, Mica dicoba sesudah handle ada.
+        VersionLabel.Text = "v" + MjrVersion.Current + " — native WPF";
+        ApplySidebarState(MjrSettings.Load().SidebarState, persist: false);
+        Loaded += (_, _) => ThemeManager.TryApplyMica(this);
     }
 
     private void NavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -120,26 +125,296 @@ public partial class MainWindow : Window
         OtherTitle.Text = tag == "Music" ? "Musik" : "";
     }
 
-    /// <summary>Konsep Safari+Arc: ciutkan sidebar (kolom lebar 0 + panel disembunyikan;
-    /// NavList tidak disentuh sehingga pilihannya tetap saat sidebar ditampilkan lagi).</summary>
-    private void SidebarCollapse_Click(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded || SidebarPanel == null) return;
-        SidebarColumn.Width = new GridLength(0);
-        SidebarPanel.Visibility = Visibility.Collapsed;
-        SidebarShowButton.Visibility = Visibility.Visible;
-    }
+    /// <summary>Keadaan sidebar H1: 0 penuh, 1 rel ikon, 2 sembunyi.</summary>
+    private int _sidebarState;
 
-    /// <summary>Konsep Safari+Arc: tampilkan lagi sidebar yang diciutkan.</summary>
-    private void SidebarShow_Click(object sender, RoutedEventArgs e)
+    private void SidebarToggle_Click(object sender, RoutedEventArgs e)
+        => ApplySidebarState((_sidebarState + 1) % 3, persist: true);
+
+    /// <summary>Terapkan keadaan sidebar + ingat antar-restart
+    /// (MjrSettings.SidebarState). NavList tidak disentuh pilihannya.</summary>
+    private void ApplySidebarState(int state, bool persist)
     {
-        if (!IsLoaded || SidebarPanel == null) return;
-        SidebarColumn.Width = new GridLength(200);
-        SidebarPanel.Visibility = Visibility.Visible;
-        SidebarShowButton.Visibility = Visibility.Collapsed;
+        if (SidebarPanel == null) return;
+        _sidebarState = state is 0 or 1 or 2 ? state : 0;
+        var rail = _sidebarState == 1;
+        SidebarColumn.Width = new GridLength(_sidebarState switch
+        {
+            1 => 60,
+            2 => 0,
+            _ => 200,
+        });
+        SidebarPanel.Visibility = _sidebarState == 2
+            ? Visibility.Collapsed : Visibility.Visible;
+        var labelVis = rail ? Visibility.Collapsed : Visibility.Visible;
+        SidebarTitle.Visibility = labelVis;
+        VersionLabel.Visibility = labelVis;
+        NavLabelBrowser.Visibility = labelVis;
+        NavLabelDownloads.Visibility = labelVis;
+        NavLabelHistory.Visibility = labelVis;
+        NavLabelMusic.Visibility = labelVis;
+        NavLabelAi.Visibility = labelVis;
+        NavLabelTools.Visibility = labelVis;
+        if (persist)
+        {
+            var s = MjrSettings.Load();
+            s.SidebarState = _sidebarState;
+            s.Save();
+        }
     }
 
     private void Go_Click(object sender, RoutedEventArgs e) => Navigate();
+
+    // --- Pil alamat H1: domain di tengah + gembok HTTPS (ala Safari) ---
+    /// <summary>URL penuh tab aktif; pil menampilkan host saja saat
+    /// tidak diedit, URL penuh rata kiri saat fokus.</summary>
+    private string _currentAddress = string.Empty;
+
+    private void UpdateAddressPill()
+    {
+        if (AddressBox == null) return;
+        var uri = Uri.TryCreate(_currentAddress, UriKind.Absolute, out var u) ? u : null;
+        var https = uri?.Scheme == Uri.UriSchemeHttps;
+        AddressLockIcon.Text = https ? "\uE72E" : "\uE785";
+        AddressLockIcon.ToolTip = https
+            ? "Koneksi aman (HTTPS)"
+            : "Koneksi tidak terenkripsi";
+        AddressLockIcon.Visibility = uri == null
+            ? Visibility.Collapsed : Visibility.Visible;
+        if (AddressBox.IsFocused) return; // jangan ganggu yang sedang mengetik
+        AddressBox.TextAlignment = TextAlignment.Center;
+        AddressBox.Text = uri?.Host ?? _currentAddress;
+    }
+
+    private void AddressBox_GotFocus(object sender, RoutedEventArgs e)
+    {
+        AddressBox.TextAlignment = TextAlignment.Left;
+        if (AddressBox.Text != _currentAddress)
+            AddressBox.Text = _currentAddress;
+        AddressBox.SelectAll();
+    }
+
+    private void AddressBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        // Tunda tutup saran supaya klik saran sempat terdaftar.
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_addressPopup != null) _addressPopup.IsOpen = false;
+            UpdateAddressPill();
+        }, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    // --- Saran alamat (riwayat + favorit) ala omnibox Chrome ---
+    private System.Windows.Controls.Primitives.Popup? _addressPopup;
+    private ListBox? _addressSuggestions;
+
+    private void AddressBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!AddressBox.IsFocused) return;
+        var query = AddressBox.Text.Trim();
+        if (query.Length < 2 || query == _currentAddress)
+        {
+            if (_addressPopup != null) _addressPopup.IsOpen = false;
+            return;
+        }
+        var matches = new List<(string Title, string Url)>();
+        foreach (var b in MjrSettings.Load().Bookmarks)
+        {
+            if (b.Url.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || b.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
+                matches.Add((b.Title, b.Url));
+        }
+        foreach (var h in BrowserHistoryStore.Load())
+        {
+            if (matches.Count >= 6) break;
+            if (matches.Any(m => m.Url == h.Url)) continue;
+            if (h.Url.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || h.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
+                matches.Add((h.Title, h.Url));
+        }
+        if (matches.Count == 0)
+        {
+            if (_addressPopup != null) _addressPopup.IsOpen = false;
+            return;
+        }
+        EnsureAddressPopup();
+        _addressSuggestions!.Items.Clear();
+        foreach (var (title, url) in matches.Take(6))
+        {
+            _addressSuggestions.Items.Add(new ListBoxItem
+            {
+                Content = (string.IsNullOrWhiteSpace(title) ? url : title)
+                    + "  —  " + url,
+                Tag = url,
+            });
+        }
+        _addressPopup!.IsOpen = true;
+    }
+
+    private void EnsureAddressPopup()
+    {
+        if (_addressPopup != null) return;
+        _addressSuggestions = new ListBox
+        {
+            BorderThickness = new Thickness(0),
+            Background = System.Windows.Media.Brushes.Transparent,
+            MaxHeight = 260,
+        };
+        _addressSuggestions.MouseLeftButtonUp += (_, _) =>
+        {
+            if (_addressSuggestions.SelectedItem is ListBoxItem item
+                && item.Tag is string url)
+            {
+                _addressPopup!.IsOpen = false;
+                AddressBox.Text = url;
+                Navigate();
+            }
+        };
+        _addressPopup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = AddressBox,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            StaysOpen = false,
+            Child = new Border
+            {
+                Background = (System.Windows.Media.Brush)FindResource("MjrCard"),
+                BorderBrush = (System.Windows.Media.Brush)FindResource("MjrBorder"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(6),
+                MinWidth = 420,
+                Child = _addressSuggestions,
+            },
+        };
+    }
+
+    // --- Menu toolbar H1: titik tiga, avatar, bagikan, overview ---
+    private static MenuItem MenuEntry(string header, Action action)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private void ShowMenuUnder(Button button, ContextMenu menu)
+    {
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Titik tiga ala Chrome: semua aksi sekunder yang dulu
+    /// memenuhi toolbar (penyebab overflow) sekarang di sini.</summary>
+    private void Overflow_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(MenuEntry("Tab baru\tCtrl+T", () => NewTab()));
+        menu.Items.Add(MenuEntry("Tab incognito baru\tCtrl+Shift+N",
+            () => NewTab(incognito: true)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry("Halaman awal", () => Home_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MenuEntry("Simpan ke favorit\tCtrl+D",
+            () => Bookmark_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MenuEntry("Daftar bacaan",
+            () => ReadingList_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MenuEntry("Cetak…\tCtrl+P",
+            () => Print_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry("Isi kata sandi",
+            () => Autofill_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MenuEntry("Mode baca",
+            () => ReaderMode_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MenuEntry("Terjemahkan halaman",
+            () => Translate_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MenuEntry("Cari di halaman\tCtrl+F", ShowFindBar));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry("Forensik halaman ini",
+            () => Forensics_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MenuEntry("Pengaturan situs ini",
+            () => SiteSettings_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MenuEntry("DevTools\tF12", ToggleDevTools));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry("Unduhan\tCtrl+J", () => ShowPage("Downloads")));
+        menu.Items.Add(MenuEntry("Pengaturan\tCtrl+,",
+            () => Settings_Click(this, new RoutedEventArgs())));
+        ShowMenuUnder(OverflowButton, menu);
+    }
+
+    /// <summary>Avatar ala Chrome: profil + jalan pintas pengaturan.</summary>
+    private void Avatar_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(new MenuItem
+        {
+            Header = "Ruslim — profil lokal",
+            IsEnabled = false,
+        });
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry("Pengaturan", () => ShowPage("Tools")));
+        menu.Items.Add(MenuEntry("Kata sandi tersimpan", () =>
+        {
+            var win = new PasswordsWindow { Owner = this };
+            win.ShowDialog();
+        }));
+        menu.Items.Add(MenuEntry("Backup & Restore", () =>
+        {
+            var tabs = _tabs
+                .Where(t => !t.IsStartPage && !t.IsIncognito
+                    && !string.IsNullOrEmpty(t.Browser.Address)
+                    && t.Browser.Address != "about:blank")
+                .Select(t => new BackupTab(t.Id.ToString(), t.Title,
+                    t.Browser.Address, t.GroupId))
+                .ToList();
+            var win = new BackupRestoreWindow(tabs, restoredTabs =>
+            {
+                foreach (var t in restoredTabs) NewTab(t.Url, groupId: t.GroupId);
+            });
+            win.Owner = this;
+            win.ShowDialog();
+        }));
+        ShowMenuUnder(AvatarButton, menu);
+    }
+
+    /// <summary>Bagikan ala Safari: salin tautan halaman aktif.</summary>
+    private void Share_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_currentAddress))
+        {
+            StatusText.Text = "Tidak ada halaman untuk dibagikan.";
+            return;
+        }
+        try
+        {
+            Clipboard.SetText(_currentAddress);
+            StatusText.Text = "Tautan disalin: " + _currentAddress;
+        }
+        catch
+        {
+            StatusText.Text = "Gagal menyalin tautan.";
+        }
+    }
+
+    /// <summary>Overview tab ala Safari/Chrome: daftar semua tab
+    /// (+ grupnya), klik untuk pindah.</summary>
+    private void TabOverview_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        var groups = MjrSettings.Load().TabGroups;
+        foreach (var tab in _tabs)
+        {
+            var t = tab;
+            var group = t.GroupId == null ? null
+                : groups.FirstOrDefault(g => g.Id == t.GroupId);
+            var label = (t == _activeTab ? "● " : "○ ")
+                + (t.IsIncognito ? "Incognito — " : "")
+                + t.Title
+                + (group == null ? "" : "  [" + group.Name + "]");
+            menu.Items.Add(MenuEntry(label, () => ActivateTab(t)));
+        }
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry("Tab baru", () => NewTab()));
+        ShowMenuUnder(TabOverviewButton, menu);
+    }
     // --- Tab browser + buka-ulang tab (paritas v1.1.20) ---
     /// <summary>Tab baru; tanpa URL = tab halaman awal (v0.7.0, port iOS showsStartPage).
     /// incognito = konteks request terpisah tanpa cache persisten (v0.6.0, port iOS).</summary>
@@ -195,7 +470,8 @@ public partial class MainWindow : Window
         {
             if (_activeTab != tab) return;
             var addr = e.NewValue as string ?? string.Empty;
-            AddressBox.Text = addr;
+            _currentAddress = addr;
+            UpdateAddressPill();
             // Navigasi baru membersihkan error muat sebelumnya (seperti iOS clearLoadError).
             tab.PendingLoadError = null;
             if (addr.Length > 0 && tab.IsStartPage)
@@ -219,7 +495,12 @@ public partial class MainWindow : Window
         browser.LoadingStateChanged += (_, e) => Dispatcher.Invoke(() =>
         {
             if (_activeTab != tab) return;
-            StatusText.Text = e.IsLoading ? "Memuat…" : "Selesai";
+            // Status tidak nyangkut: selesai = kosong (hover tautan
+            // tetap tampil lewat StatusMessage).
+            StatusText.Text = e.IsLoading ? "Memuat…" : string.Empty;
+            BackButton.IsEnabled = e.CanGoBack;
+            ForwardButton.IsEnabled = e.CanGoForward;
+            UpdateAddressPill();
             // v0.7.0: halaman selesai dimuat = terapkan zoom per situs +
             // perbaikan viewport pinch-zoom + catat riwayat browser.
             if (!e.IsLoading && !tab.IsIncognito && !string.IsNullOrEmpty(tab.Browser.Address)
@@ -251,7 +532,8 @@ public partial class MainWindow : Window
         _activeTab = tab;
         _tabLastUsedAt[tab.Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var t in _tabs) t.Browser.Visibility = t == tab ? Visibility.Visible : Visibility.Collapsed;
-        AddressBox.Text = tab.IsStartPage ? string.Empty : (tab.Browser.Address ?? string.Empty);
+        _currentAddress = tab.IsStartPage ? string.Empty : (tab.Browser.Address ?? string.Empty);
+        UpdateAddressPill();
         StartPagePanel.Visibility = tab.IsStartPage ? Visibility.Visible : Visibility.Collapsed;
         if (tab.IsStartPage) BuildStartPage();
         RefreshTabStrip();
@@ -354,46 +636,128 @@ public partial class MainWindow : Window
         win.ShowDialog();
     }
 
+    /// <summary>Cache favicon per host (tab pil + halaman awal).</summary>
+    private readonly Dictionary<string, System.Windows.Media.ImageSource?> _faviconCache = new();
+
+    /// <summary>Favicon situs dari /favicon.ico origin-nya sendiri
+    /// (tanpa layanan pihak ketiga). Null = pakai ikon globe.</summary>
+    private System.Windows.Media.ImageSource? FaviconFor(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || uri.Scheme is not ("http" or "https"))
+            return null;
+        if (_faviconCache.TryGetValue(uri.Host, out var cached)) return cached;
+        System.Windows.Media.ImageSource? image = null;
+        try
+        {
+            var bmp = new System.Windows.Media.Imaging.BitmapImage();
+            bmp.BeginInit();
+            bmp.UriSource = new Uri(uri.GetLeftPart(UriPartial.Authority) + "/favicon.ico");
+            bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            bmp.DecodePixelWidth = 32;
+            bmp.EndInit();
+            image = bmp;
+        }
+        catch
+        {
+            image = null;
+        }
+        _faviconCache[uri.Host] = image;
+        return image;
+    }
+
+    /// <summary>Tab pil melayang ala Safari (H1): favicon + judul +
+    /// tombol tutup dalam satu pil; aktif = kartu terang, grup =
+    /// garis warna di bawah pil.</summary>
     private void RefreshTabStrip()
     {
         TabStrip.Children.Clear();
         var groups = MjrSettings.Load().TabGroups;
         foreach (var tab in _tabs)
         {
-            var title = tab.Title.Length > 24 ? tab.Title[..24] + "…" : tab.Title;
-            // v0.6.0: titik warna grup + penanda incognito di depan judul.
-            var prefix = "";
-            if (tab.IsIncognito) prefix += "◉ ";
+            var active = tab == _activeTab;
             var group = tab.GroupId == null ? null : groups.FirstOrDefault(g => g.Id == tab.GroupId);
-            var btn = new Button
+
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            var favicon = FaviconFor(tab.Browser.Address);
+            if (favicon != null && !tab.IsIncognito)
             {
-                Content = prefix + title,
-                FontWeight = tab == _activeTab ? FontWeights.Bold : FontWeights.Normal,
-                // Konsep Safari+Arc: tab aktif = kartu putih, tab lain transparan tanpa bingkai
-                // (penanda grup di bawah tetap dipertahankan blok group di bawah ini).
-                Background = tab == _activeTab ? (System.Windows.Media.Brush)FindResource("MjrCard") : System.Windows.Media.Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Margin = new Thickness(0, 0, 2, 0),
-                Padding = new Thickness(8, 2, 8, 2),
-            };
-            if (group != null)
-            {
-                try { btn.BorderBrush = (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(group.Color)!; btn.BorderThickness = new Thickness(0, 0, 0, 3); } catch { }
+                content.Children.Add(new Image
+                {
+                    Source = favicon,
+                    Width = 16,
+                    Height = 16,
+                    Margin = new Thickness(0, 0, 6, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
             }
+            else
+            {
+                content.Children.Add(new TextBlock
+                {
+                    Text = tab.IsIncognito ? "\uE727" : "\uE774",
+                    FontFamily = (System.Windows.Media.FontFamily)FindResource("MjrIconFont"),
+                    FontSize = 12,
+                    Margin = new Thickness(0, 0, 6, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"),
+                });
+            }
+            content.Children.Add(new TextBlock
+            {
+                Text = tab.Title.Length > 24 ? tab.Title[..24] + "…" : tab.Title,
+                FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                VerticalAlignment = VerticalAlignment.Center,
+                MaxWidth = 180,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+
             var t = tab;
-            btn.Click += (_, _) => ActivateTab(t);
-            btn.ContextMenu = BuildTabMenu(t);
-            TabStrip.Children.Add(btn);
             var close = new Button
             {
-                Content = "×",
-                Width = 24,
-                Margin = new Thickness(0, 0, 8, 0),
-                Padding = new Thickness(0, 2, 0, 2),
+                Content = "\uE711",
+                FontFamily = (System.Windows.Media.FontFamily)FindResource("MjrIconFont"),
+                FontSize = 10,
+                Width = 22,
+                Height = 22,
+                Margin = new Thickness(6, 0, 0, 0),
+                Padding = new Thickness(0),
+                Background = System.Windows.Media.Brushes.Transparent,
+                BorderThickness = new Thickness(0),
                 ToolTip = "Tutup tab (Ctrl+W)",
             };
             close.Click += (_, _) => CloseTab(t);
-            TabStrip.Children.Add(close);
+            content.Children.Add(close);
+
+            var pill = new Border
+            {
+                Child = content,
+                Background = (System.Windows.Media.Brush)FindResource(
+                    active ? "MjrTabActive" : "MjrTabInactive"),
+                BorderBrush = (System.Windows.Media.Brush)FindResource("MjrBorder"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(15),
+                Padding = new Thickness(12, 5, 6, 5),
+                Margin = new Thickness(0, 0, 6, 0),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = tab.Browser.Address,
+            };
+            if (group != null)
+            {
+                try
+                {
+                    pill.BorderBrush = (System.Windows.Media.Brush)
+                        new System.Windows.Media.BrushConverter().ConvertFromString(group.Color)!;
+                    pill.BorderThickness = new Thickness(1, 1, 1, 3);
+                }
+                catch { }
+            }
+            pill.MouseLeftButtonUp += (_, e) =>
+            {
+                if (e.OriginalSource is not Button) ActivateTab(t);
+            };
+            pill.ContextMenu = BuildTabMenu(t);
+            TabStrip.Children.Add(pill);
         }
         ReopenTabButton.IsEnabled = _closedTabs.Count > 0;
     }
@@ -540,6 +904,7 @@ public partial class MainWindow : Window
     {
         Key.T => "t", Key.W => "w", Key.R => "r", Key.L => "l", Key.F => "f",
         Key.D => "d", Key.P => "p", Key.N => "n", Key.J => "j", Key.I => "i", Key.C => "c",
+        Key.B => "b",
         Key.D0 => "0", Key.D1 => "1", Key.D2 => "2", Key.D3 => "3", Key.D4 => "4", Key.D5 => "5",
         Key.OemOpenBrackets => "[", Key.OemCloseBrackets => "]", Key.OemComma => ",",
         Key.OemMinus => "-", Key.OemPlus => "=",
@@ -575,6 +940,7 @@ public partial class MainWindow : Window
             case ShortcutAction.ZoomOut: AdjustZoom(-SiteZoom.Step); return true;
             case ShortcutAction.ZoomReset: SetZoomScale(1.0); return true;
             case ShortcutAction.ToggleDevTools: ToggleDevTools(); return true;
+            case ShortcutAction.ToggleSidebar: SidebarToggle_Click(this, new RoutedEventArgs()); return true;
             case ShortcutAction.PrevTab: SwitchTabRelative(-1); return true;
             case ShortcutAction.NextTab: SwitchTabRelative(1); return true;
             case ShortcutAction.SwitchTab:
@@ -707,11 +1073,37 @@ public partial class MainWindow : Window
         catch { }
     }
 
+    /// <summary>Halaman tonton YouTube (watch/shorts/live/youtu.be)
+    /// yang harus lewat resolver, bukan detektor media.</summary>
+    private static bool IsYouTubeWatchUrl(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        var host = uri.Host.ToLowerInvariant();
+        if (host is "youtu.be" or "www.youtu.be") return uri.AbsolutePath.Length > 1;
+        if (!host.EndsWith("youtube.com") && !host.EndsWith("youtube-nocookie.com"))
+            return false;
+        var path = uri.AbsolutePath;
+        return path.StartsWith("/watch") || path.StartsWith("/shorts/")
+            || path.StartsWith("/live/") || path.StartsWith("/embed/");
+    }
+
     private void DownloadVideo_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrEmpty(_lastMediaJson))
         {
-            StatusText.Text = "Belum ada media terdeteksi di halaman ini.";
+            // v0.8.7 (audit Wine): halaman YouTube memakai MSE
+            // (blob:) sehingga detektor media tidak pernah menangkap
+            // URL. Jalur benar = resolver link yang sama seperti
+            // Tempel Link (InnerTube), bukan detektor.
+            if (IsYouTubeWatchUrl(_currentAddress))
+            {
+                LinkInput.Text = _currentAddress;
+                ShowPage("Downloads");
+                ResolveLink_Click(this, new RoutedEventArgs());
+                return;
+            }
+            StatusText.Text = "Belum ada media terdeteksi di halaman ini. "
+                + "Coba putar videonya dulu, atau tempel link-nya di halaman Unduh.";
             return;
         }
         try
@@ -1700,12 +2092,26 @@ public partial class MainWindow : Window
                     tb.Inlines.Add(cr);
                     break;
                 case MarkdownParser.LinkRun link:
-                    var hl = new Hyperlink(new Run(link.Text)) { NavigateUri = new Uri(link.Url) };
-                    hl.RequestNavigate += (_, e) =>
+                    // v0.8.7 (audit keamanan): hanya http/https yang jadi
+                    // hyperlink yang bisa diklik. Skema lain (file:, ms-*:
+                    // dll. dari prompt injection di jawaban AI) tampil
+                    // sebagai teks biasa — jangan pernah di-Process.Start
+                    // dengan UseShellExecute.
+                    if (Uri.TryCreate(link.Url, UriKind.Absolute, out var linkUri)
+                        && (linkUri.Scheme == Uri.UriSchemeHttp
+                            || linkUri.Scheme == Uri.UriSchemeHttps))
                     {
-                        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); } catch { }
-                    };
-                    tb.Inlines.Add(hl);
+                        var hl = new Hyperlink(new Run(link.Text)) { NavigateUri = linkUri };
+                        hl.RequestNavigate += (_, e) =>
+                        {
+                            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); } catch { }
+                        };
+                        tb.Inlines.Add(hl);
+                    }
+                    else
+                    {
+                        tb.Inlines.Add(new Run(link.Text));
+                    }
                     break;
             }
         }
@@ -2001,7 +2407,7 @@ public partial class MainWindow : Window
         var baseBox = new TextBox { Margin = new Thickness(0, 4, 0, 12) };
         panel.Children.Add(baseBox);
         panel.Children.Add(new TextBlock { Text = "Kunci API:" });
-        var keyBox = new TextBox { Margin = new Thickness(0, 4, 0, 12) };
+        var keyBox = new PasswordBox { Margin = new Thickness(0, 4, 0, 12) }; // v0.8.7: kunci API tersembunyi
         panel.Children.Add(keyBox);
         panel.Children.Add(new TextBlock { Text = "Model:" });
         var modelBox = new TextBox { Margin = new Thickness(0, 4, 0, 12) };
@@ -2021,7 +2427,7 @@ public partial class MainWindow : Window
         {
             var d = DraftFor(p);
             baseBox.Text = d.Base;
-            keyBox.Text = d.Key;
+            keyBox.Password = d.Key;
             modelBox.Text = d.Model;
             baseBox.IsEnabled = p == AiProviders.Custom;
             noteText.Text = p.Note + (p.FixedBaseUrl == null && p != AiProviders.Custom
@@ -2034,7 +2440,7 @@ public partial class MainWindow : Window
         void StashCurrent()
         {
             var p = SelectedProvider();
-            drafts[p.DisplayName] = (baseBox.Text.Trim(), keyBox.Text.Trim(), modelBox.Text.Trim());
+            drafts[p.DisplayName] = (baseBox.Text.Trim(), keyBox.Password.Trim(), modelBox.Text.Trim());
         }
         // Bolak-balik provider: stash edit provider lama dulu (dari
         // kotak yang sedang tampil), baru muat draf provider baru.
@@ -2043,7 +2449,7 @@ public partial class MainWindow : Window
         {
             if (lastProviderName.Length > 0 && AiProviders.FromDisplayName(lastProviderName) is var prev)
             {
-                drafts[prev.DisplayName] = (baseBox.Text.Trim(), keyBox.Text.Trim(), modelBox.Text.Trim());
+                drafts[prev.DisplayName] = (baseBox.Text.Trim(), keyBox.Password.Trim(), modelBox.Text.Trim());
             }
             lastProviderName = SelectedProvider().DisplayName;
             LoadDraftIntoBoxes(SelectedProvider());
@@ -2080,7 +2486,7 @@ public partial class MainWindow : Window
             var tmp = AiSettings.Load();
             tmp.ProviderName = p.DisplayName;
             tmp.BaseUrl = baseBox.Text.Trim();
-            tmp.ApiKey = keyBox.Text.Trim();
+            tmp.ApiKey = keyBox.Password.Trim();
             tmp.Model = modelBox.Text.Trim();
             using var client = new AiClient(tmp);
             var models = await client.ListModelsAsync();
@@ -2157,7 +2563,7 @@ public partial class MainWindow : Window
     /// <summary>Satu kartu workspace. Hanya tujuan yang BENAR-BENAR ada yang ditampilkan (aturan iOS: tanpa placeholder) — Musik (slice 4 parkir) dan Tambah Torrent (tidak ada UI tambah torrent) tidak ada di sini.</summary>
     private sealed record ToolCard(string Icon, string Title, string Subtitle, string Category, string? Pill, Action OnClick);
 
-    private readonly Dictionary<DebridService, TextBox> _debridKeyBoxes = new();
+    private readonly Dictionary<DebridService, PasswordBox> _debridKeyBoxes = new();
 
     private List<ToolCard> BuildToolCards()
     {
@@ -2165,31 +2571,31 @@ public partial class MainWindow : Window
         var debridCount = Enum.GetValues<DebridService>().Count(svc => s.GetDebridKey(svc) != null);
         return new()
         {
-            new("🎬", "Video Grabber", "Deteksi media di halaman → unduh.", "Unduhan", null, () => ShowPage("Browser")),
-            new("☁️", "Terabox", "Tempel link → resolve → unduh.", "Unduhan", null, ShowDownloadsWithLinkFocus),
-            new("▶️", "YouTube", "Tempel link video → unduh .mp4.", "Unduhan", null, ShowDownloadsWithLinkFocus),
-            new("🔶", "MEGA", "Tempel link publik → dekripsi + unduh.", "Unduhan", null, ShowDownloadsWithLinkFocus),
-            new("🔗", "Debrid", "Kunci API layanan debrid.", "Unduhan", $"{debridCount}/5 Key", () => _debridKeyBoxes[DebridService.RealDebrid].Focus()),
-            new("📋", "Log Diagnostik", "Rekaman jaringan + ekspor HAR / JSON / HTML.", "Developer", null, () => Forensics_Click(this, new RoutedEventArgs())),
-            new("🔲", "Pindai QR", "Ketik teks jadi QR, atau pindai dari gambar PNG.", "Developer", null, () =>
+            new("\uE714", "Video Grabber", "Deteksi media di halaman → unduh.", "Unduhan", null, () => ShowPage("Browser")),
+            new("\uE753", "Terabox", "Tempel link → resolve → unduh.", "Unduhan", null, ShowDownloadsWithLinkFocus),
+            new("\uE768", "YouTube", "Tempel link video → unduh .mp4.", "Unduhan", null, ShowDownloadsWithLinkFocus),
+            new("\uE753", "MEGA", "Tempel link publik → dekripsi + unduh.", "Unduhan", null, ShowDownloadsWithLinkFocus),
+            new("\uE71B", "Debrid", "Kunci API layanan debrid.", "Unduhan", $"{debridCount}/5 Key", () => _debridKeyBoxes[DebridService.RealDebrid].Focus()),
+            new("\uE7C3", "Log Diagnostik", "Rekaman jaringan + ekspor HAR / JSON / HTML.", "Developer", null, () => Forensics_Click(this, new RoutedEventArgs())),
+            new("\uED14", "Pindai QR", "Ketik teks jadi QR, atau pindai dari gambar PNG.", "Developer", null, () =>
             {
                 var win = new QrWindow(url => ActiveBrowser.Load(url));
                 win.Owner = this;
                 win.ShowDialog();
             }),
-            new("🧪", "API Tester", "Kirim request HTTP, simpan + lihat respons.", "Developer", null, () =>
+            new("\uE9F5", "API Tester", "Kirim request HTTP, simpan + lihat respons.", "Developer", null, () =>
             {
                 var win = new ApiTesterWindow();
                 win.Owner = this;
                 win.ShowDialog();
             }),
-            new("🛠️", "DevTools", "Console + REPL, inspect elemen, network, storage.", "Developer", null, () =>
+            new("\uE90F", "DevTools", "Console + REPL, inspect elemen, network, storage.", "Developer", null, () =>
             {
                 var win = new DevToolsWindow(() => _activeTab);
                 win.Owner = this;
                 win.Show();
             }),
-            new("💾", "Backup & Restore", "Satu file .tgz terenkripsi passphrase berisi semua data app.", "Data", null, () =>
+            new("\uE74E", "Backup & Restore", "Satu file .tgz terenkripsi passphrase berisi semua data app.", "Data", null, () =>
             {
                 var tabs = _tabs
                     .Where(t => !t.IsStartPage && !t.IsIncognito && !string.IsNullOrEmpty(t.Browser.Address) && t.Browser.Address != "about:blank")
@@ -2202,7 +2608,7 @@ public partial class MainWindow : Window
                 win.Owner = this;
                 win.ShowDialog();
             }),
-            new("🚧", "Intercept", "Aturan intercept + breakpoint request fetch/XHR.", "Developer", null, () =>
+            new("\uE7BA", "Intercept", "Aturan intercept + breakpoint request fetch/XHR.", "Developer", null, () =>
             {
                 var win = new InterceptRulesWindow(_interceptRules, () =>
                 {
@@ -2212,32 +2618,32 @@ public partial class MainWindow : Window
                 win.Owner = this;
                 win.ShowDialog();
             }),
-            new("🛡️", "AdBlock & Ekstensi", "Saklar script + impor .js.", "Privasi", null, () =>
+            new("\uEA18", "AdBlock & Ekstensi", "Saklar script + impor .js.", "Privasi", null, () =>
             {
                 var win = new UserscriptsWindow();
                 win.Owner = this;
                 win.ShowDialog();
                 foreach (var t in _tabs) t.Bridge.RefreshInjectionScript();
             }),
-            new("🔑", "Kata Sandi", "Simpan + isi otomatis di browser.", "Privasi", null, () =>
+            new("\uE72E", "Kata Sandi", "Simpan + isi otomatis di browser.", "Privasi", null, () =>
             {
                 var win = new PasswordsWindow();
                 win.Owner = this;
                 win.ShowDialog();
             }),
-            new("📶", "Berbagi Berkas", "Server file LAN + kode QR untuk perangkat lain.", "Jaringan", null, () =>
+            new("\uE701", "Berbagi Berkas", "Server file LAN + kode QR untuk perangkat lain.", "Jaringan", null, () =>
             {
                 var win = new FileSharingWindow(new DownloadManagerRemoteControl(_downloads));
                 win.Owner = this;
                 win.ShowDialog();
             }),
-            new("🎛️", "Remote Control", "Tambah / jeda / lanjut unduhan dari perangkat lain di WiFi yang sama.", "Jaringan", null, () =>
+            new("\uE713", "Remote Control", "Tambah / jeda / lanjut unduhan dari perangkat lain di WiFi yang sama.", "Jaringan", null, () =>
             {
                 var win = new FileSharingWindow(new DownloadManagerRemoteControl(_downloads));
                 win.Owner = this;
                 win.ShowDialog();
             }),
-            new("🧩", "Ekstensi Chrome", "Pasang ekstensi dari Chrome Web Store + Load Unpacked.", "Browser", null, () =>
+            new("\uEA86", "Ekstensi Chrome", "Pasang ekstensi dari Chrome Web Store + Load Unpacked.", "Browser", null, () =>
             {
                 var win = new ExtensionsWindow(CefProfileDir, () =>
                     _activeTab?.Browser.GetBrowser().GetHost().RequestContext);
@@ -2246,19 +2652,19 @@ public partial class MainWindow : Window
             }),
             // Kartu BARU bagian 3g (aditif — kartu yang ada tidak diubah):
             // Ekstensi Browser (host native messaging + capture dari Chrome/Firefox).
-            new("🔌", "Ekstensi Browser", "Tangkap unduhan dari Chrome & Firefox + status host.", "Browser", null, () =>
+            new("\uE703", "Ekstensi Browser", "Tangkap unduhan dari Chrome & Firefox + status host.", "Browser", null, () =>
             {
                 var win = new BrowserExtensionWindow();
                 win.Owner = this;
                 win.ShowDialog();
             }),
-            new("🎬", "Widevine (DRM)", "Status CDM + pasang untuk video ber-DRM (Spotify, dll.).", "Browser", null, () =>
+            new("\uE72E", "Widevine (DRM)", "Status CDM + pasang untuk video ber-DRM (Spotify, dll.).", "Browser", null, () =>
             {
                 var win = new WidevineWindow(CefProfileDir, url => NewTab(url));
                 win.Owner = this;
                 win.ShowDialog();
             }),
-            new("🌐", "Proxy & DNS", "Proxy HTTP/SOCKS5 + DNS kustom (tersimpan).", "Jaringan", null, () =>
+            new("\uE774", "Proxy & DNS", "Proxy HTTP/SOCKS5 + DNS kustom (tersimpan).", "Jaringan", null, () =>
             {
                 var win = new ProxyWindow();
                 win.Owner = this;
@@ -2307,11 +2713,11 @@ public partial class MainWindow : Window
         foreach (var svc in Enum.GetValues<DebridService>())
         {
             DebridKeysBox.Children.Add(new TextBlock { Text = svc.Label(), Margin = new Thickness(0, 8, 0, 0) });
-            var box = new TextBox { Margin = new Thickness(0, 4, 0, 0) };
+            var box = new PasswordBox { Margin = new Thickness(0, 4, 0, 0) }; // v0.8.7: kunci debrid tersembunyi
             _debridKeyBoxes[svc] = box;
             DebridKeysBox.Children.Add(box);
         }
-        ToolsAbout.Text = "MJR Browser v0.8.0 — port native (Windows WPF, Linux GTK, Android Kotlin) dari MJR Browser iOS (Swift/SwiftUI).\n\nYang sudah ada: browser + downloader (YouTube, MEGA, Terabox, sosial via Cobalt, cloud, short-link resolver) + riwayat unduhan + AI + kata sandi + QR + forensik + berbagi file WiFi.\n\nYang belum di-port: pemutar media / musik (slice 4, ditunda atas arahan Ruslim).";
+        ToolsAbout.Text = "MJR Browser v" + MjrVersion.Current + " — port native (Windows WPF, Linux GTK, Android Kotlin) dari MJR Browser iOS (Swift/SwiftUI).\n\nYang sudah ada: browser + downloader (YouTube, MEGA, Terabox, sosial via Cobalt, cloud, short-link resolver) + riwayat unduhan + AI + kata sandi + QR + forensik + berbagi file WiFi.\n\nYang belum di-port: pemutar media / musik (slice 4, ditunda atas arahan Ruslim).";
         RefreshToolsCards();
         RefreshToolsPage();
     }
@@ -2355,7 +2761,7 @@ public partial class MainWindow : Window
             };
             var stack = new StackPanel();
             var head = new StackPanel { Orientation = Orientation.Horizontal };
-            head.Children.Add(new TextBlock { Text = card.Icon, FontSize = 18, Margin = new Thickness(0, 0, 8, 0) });
+            head.Children.Add(new TextBlock { Text = card.Icon, FontFamily = (System.Windows.Media.FontFamily)FindResource("MjrIconFont"), FontSize = 18, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
             head.Children.Add(new TextBlock { Text = card.Title, FontWeight = FontWeights.Bold, FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
             stack.Children.Add(head);
             stack.Children.Add(new TextBlock { Text = card.Subtitle, Foreground = System.Windows.Media.Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
@@ -2388,9 +2794,9 @@ public partial class MainWindow : Window
     private void RefreshToolsPage()
     {
         var s = MjrSettings.Load();
-        ToolsNdusBox.Text = s.TeraboxNdus ?? "";
+        ToolsNdusBox.Password = s.TeraboxNdus ?? "";
         ToolsCobaltBox.Text = s.CobaltInstance;
-        foreach (var (svc, box) in _debridKeyBoxes) box.Text = s.GetDebridKey(svc) ?? "";
+        foreach (var (svc, box) in _debridKeyBoxes) box.Password = s.GetDebridKey(svc) ?? "";
         var count = HistoryStore.Load().Count;
         ToolsClearHistoryBtn.Content = "Hapus semua riwayat (" + count + ")";
         ToolsClearHistoryBtn.IsEnabled = count > 0;
@@ -2431,9 +2837,9 @@ public partial class MainWindow : Window
     private void ToolsSave_Click(object sender, RoutedEventArgs e)
     {
         var s = MjrSettings.Load();
-        s.TeraboxNdus = string.IsNullOrWhiteSpace(ToolsNdusBox.Text) ? null : ToolsNdusBox.Text.Trim();
+        s.TeraboxNdus = string.IsNullOrWhiteSpace(ToolsNdusBox.Password) ? null : ToolsNdusBox.Password.Trim();
         s.CobaltInstance = string.IsNullOrWhiteSpace(ToolsCobaltBox.Text) ? "api.cobalt.tools" : ToolsCobaltBox.Text.Trim();
-        foreach (var (svc, box) in _debridKeyBoxes) s.SetDebridKey(svc, box.Text);
+        foreach (var (svc, box) in _debridKeyBoxes) s.SetDebridKey(svc, box.Password);
         if (ToolsSearchEngineBox.SelectedItem is ComboBoxItem engineItem)
             s.SearchEngine = engineItem.Content?.ToString() ?? "Google";
         s.Save();

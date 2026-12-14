@@ -46,7 +46,7 @@ public partial class MainWindow : Window
             searchBox.ToolTip = "Cari dengan " + s.SearchEngine + "…";
         };
         searchRow.Children.Add(engineBox);
-        var voiceBtn = new Button { Content = "🎙", Width = 36, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Cari dengan suara" };
+        var voiceBtn = new Button { Content = "\uE720", FontFamily = (System.Windows.Media.FontFamily)FindResource("MjrIconFont"), Width = 36, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Cari dengan suara" };
         voiceBtn.Click += async (_, _) => await StartPageVoiceSearchAsync(voiceBtn, searchBox);
         searchRow.Children.Add(voiceBtn);
         StartPageContent.Children.Add(searchRow);
@@ -71,7 +71,7 @@ public partial class MainWindow : Window
         var hint = new TextBlock
         {
             Text = "Seksi halaman awal diatur di Tools → Browser.",
-            Foreground = Brushes.Gray,
+            Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"),
             Margin = new Thickness(0, 16, 0, 0),
         };
         StartPageContent.Children.Add(hint);
@@ -90,7 +90,7 @@ public partial class MainWindow : Window
     {
         if (_voiceInput.IsRecording)
         {
-            voiceBtn.Content = "🎙";
+            voiceBtn.Content = "\uE720";
             StatusText.Text = "Mentranskrip rekaman…";
             var whisper = new WhisperClient(_aiSettings);
             var (text, error) = await _voiceInput.StopAndTranscribeAsync(whisper);
@@ -181,7 +181,7 @@ public partial class MainWindow : Window
             : $"Dalam tujuh hari terakhir kamu mengunjungi {hosts} situs web. AdBlock nonaktif — nyalakan untuk menyembunyikan iklan.";
         var card = new Border
         {
-            BorderBrush = Brushes.Gray,
+            BorderBrush = (System.Windows.Media.Brush)FindResource("MjrBorder"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(16),
@@ -201,7 +201,7 @@ public partial class MainWindow : Window
         StartPageContent.Children.Add(header);
         if (reading.Count == 0)
         {
-            StartPageContent.Children.Add(new TextBlock { Text = "Belum ada — simpan halaman lewat tombol 📖 di address bar.", Foreground = Brushes.Gray, Margin = new Thickness(0, 0, 0, 16) });
+            StartPageContent.Children.Add(new TextBlock { Text = "Belum ada — simpan halaman lewat tombol 📖 di address bar.", Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"), Margin = new Thickness(0, 0, 0, 16) });
             return;
         }
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
@@ -222,11 +222,11 @@ public partial class MainWindow : Window
         texts.Children.Add(new TextBlock
         {
             Text = string.IsNullOrEmpty(item.Title) ? item.Url : item.Title,
-            Foreground = item.Read ? Brushes.Gray : Brushes.Black,
+            Foreground = (System.Windows.Media.Brush)FindResource(item.Read ? "MjrMuted" : "MjrForeground"),
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxWidth = 480,
         });
-        texts.Children.Add(new TextBlock { Text = host, Foreground = Brushes.Gray, FontSize = 11 });
+        texts.Children.Add(new TextBlock { Text = host, Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"), FontSize = 11 });
         stack.Children.Add(texts);
         row.Content = stack;
         var it = item;
@@ -243,7 +243,7 @@ public partial class MainWindow : Window
         StartPageContent.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
         if (items.Count == 0)
         {
-            StartPageContent.Children.Add(new TextBlock { Text = "Belum ada riwayat.", Foreground = Brushes.Gray, Margin = new Thickness(0, 0, 0, 16) });
+            StartPageContent.Children.Add(new TextBlock { Text = "Belum ada riwayat.", Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"), Margin = new Thickness(0, 0, 0, 16) });
             return;
         }
         var grid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, 0, 16) };
@@ -254,8 +254,8 @@ public partial class MainWindow : Window
             var stack = new StackPanel();
             stack.Children.Add(FaviconImage(host, 44));
             stack.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(entry.Title) ? host : entry.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300 });
-            stack.Children.Add(new TextBlock { Text = host, Foreground = Brushes.Gray });
-            stack.Children.Add(new TextBlock { Text = footnote(entry), Foreground = Brushes.Gray });
+            stack.Children.Add(new TextBlock { Text = host, Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted") });
+            stack.Children.Add(new TextBlock { Text = footnote(entry), Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted") });
             card.Content = stack;
             var e = entry;
             card.Click += (_, _) => StartPageSearch(e.Url);
@@ -275,7 +275,7 @@ public partial class MainWindow : Window
             stack.Children.Add(FaviconImage(host, 28));
             var texts = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
             texts.Children.Add(new TextBlock { Text = title });
-            texts.Children.Add(new TextBlock { Text = host, Foreground = Brushes.Gray, FontSize = 11 });
+            texts.Children.Add(new TextBlock { Text = host, Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"), FontSize = 11 });
             stack.Children.Add(texts);
             row.Content = stack;
             var u = url;
@@ -286,10 +286,10 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Ikon favicon via layanan Google s2 (port iOS FaviconView); gagal muat = globe.</summary>
-    private static UIElement FaviconImage(string host, int size)
+    private UIElement FaviconImage(string host, int size)
     {
         var grid = new Grid { Width = size, Height = size };
-        grid.Children.Add(new TextBlock { Text = "🌐", FontSize = size * 0.6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        grid.Children.Add(new TextBlock { Text = "\uE774", FontFamily = (System.Windows.Media.FontFamily)FindResource("MjrIconFont"), FontSize = size * 0.6, Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
         if (!string.IsNullOrEmpty(host))
         {
             try
@@ -399,7 +399,7 @@ public partial class MainWindow : Window
         var items = ReadingListStore.Load().OrderByDescending(i => i.Date).ToList();
         if (items.Count == 0)
         {
-            list.Children.Add(new TextBlock { Text = "Daftar bacaan kosong.", Foreground = Brushes.Gray });
+            list.Children.Add(new TextBlock { Text = "Daftar bacaan kosong.", Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted") });
             return;
         }
         foreach (var item in items)

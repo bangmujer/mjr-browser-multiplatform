@@ -31,6 +31,11 @@ public sealed class BrowserBridge
     private readonly ChromiumWebBrowser _browser;
     private string? _injectionScript;
 
+    /// <summary>Nonce bridge per tab (v0.8.7): prelude injeksi
+    /// membungkus channel Mjr* dengan nonce ini; pesan channel tanpa
+    /// nonce yang cocok dibuang (situs tidak bisa spoof bridge).</summary>
+    private readonly string _bridgeNonce = BridgeNonce.Generate();
+
     /// <summary>Log dari halaman (MjrLog). Isi bebas — untuk debug.</summary>
     public event Action<string>? LogMessage;
 
@@ -58,11 +63,11 @@ public sealed class BrowserBridge
         var share = new MjrChannel();
         var devTools = new MjrChannel();
         var meter = new MjrChannel();
-        log.Message += OnLogMessage;
-        media.Message += m => MediaFound?.Invoke(m);
-        share.Message += m => ShareRequested?.Invoke(m);
-        devTools.Message += m => DevToolsMessage?.Invoke(m);
-        meter.Message += m => MeterMessage?.Invoke(m);
+        log.Message += m => { if (BridgeNonce.TryUnwrap(m, _bridgeNonce, out var p)) OnLogMessage(p); };
+        media.Message += m => { if (BridgeNonce.TryUnwrap(m, _bridgeNonce, out var p)) MediaFound?.Invoke(p); };
+        share.Message += m => { if (BridgeNonce.TryUnwrap(m, _bridgeNonce, out var p)) ShareRequested?.Invoke(p); };
+        devTools.Message += m => { if (BridgeNonce.TryUnwrap(m, _bridgeNonce, out var p)) DevToolsMessage?.Invoke(p); };
+        meter.Message += m => { if (BridgeNonce.TryUnwrap(m, _bridgeNonce, out var p)) MeterMessage?.Invoke(p); };
         browser.JavascriptObjectRepository.Register("MjrLog", log);
         browser.JavascriptObjectRepository.Register("MjrMedia", media);
         browser.JavascriptObjectRepository.Register("MjrShare", share);
@@ -126,9 +131,13 @@ public sealed class BrowserBridge
     /// kredensial tersimpan / tidak ada kolom kata sandi.</summary>
     public string? AutofillForCurrentHost()
     {
-        string host;
-        try { host = new Uri(_browser.Address).Host; } catch { return null; }
-        var entries = PasswordStore.ForHost(host);
+        Uri uri;
+        try { uri = new Uri(_browser.Address); } catch { return null; }
+        // v0.8.7 (audit keamanan): jangan isi kata sandi ke halaman
+        // HTTP — host sama pun bisa disadap/di-MITM di jaringan lokal.
+        // Pengecualian loopback (dev lokal), pola browser modern.
+        if (!AutofillPolicy.IsSchemeAllowed(uri)) return null;
+        var entries = PasswordStore.ForHost(uri.Host);
         if (entries.Count == 0) return null;
         var main = _browser.GetMainFrame();
         if (main == null) return null;
@@ -147,7 +156,9 @@ public sealed class BrowserBridge
         us.Load();
         return BrowserScripts.BuildInjectionScript(
             enabledBuiltins: us.EnabledBuiltinIds(settings),
-            customScripts: us.EnabledCustomSources());
+            customScripts: us.EnabledCustomSources(),
+            trackingProtectionStrict: settings.TrackingProtectionStrict,
+            bridgeNonce: _bridgeNonce);
     }
 
     private void OnFrameLoadEnd(object? sender, FrameLoadEndEventArgs e)

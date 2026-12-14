@@ -4,25 +4,34 @@
              StartupUri="MainWindow.xaml">
   <Application.Resources>
     <ResourceDictionary>
-      <!-- Tema Minimal Teal: terang, ringkas, aksen teal. -->
-      <!-- Kunci Mjr* lama dipertahankan supaya XAML lama tetap jalan. -->
+      <!-- Token tema H1 (Safari Asli + Kontrol Chrome), v0.8.7.
+           Nilai awal = tema terang; ThemeManager mengubah Color brush
+           yang sama saat tema sistem gelap / berubah, jadi semua
+           referensi ikut tanpa reload XAML. -->
       <SolidColorBrush x:Key="MjrAccent" Color="#0F766E" />
       <SolidColorBrush x:Key="MjrAccentLight" Color="#14B8A6" />
       <SolidColorBrush x:Key="MjrAccentTint" Color="#CCFBF1" />
       <SolidColorBrush x:Key="MjrAccentHover" Color="#F0FDFA" />
-      <SolidColorBrush x:Key="MjrBackground" Color="#FFFFFF" />
-      <SolidColorBrush x:Key="MjrSidebar" Color="#F4F6F5" />
-      <SolidColorBrush x:Key="MjrForeground" Color="#111827" />
-      <SolidColorBrush x:Key="MjrMuted" Color="#6B7280" />
-      <SolidColorBrush x:Key="MjrBorder" Color="#E5E7EB" />
+      <SolidColorBrush x:Key="MjrBackground" Color="#F5F5F7" />
+      <SolidColorBrush x:Key="MjrSidebar" Color="#ECECF0" />
+      <SolidColorBrush x:Key="MjrForeground" Color="#1C1C1E" />
+      <SolidColorBrush x:Key="MjrMuted" Color="#6E6E73" />
+      <SolidColorBrush x:Key="MjrBorder" Color="#D9D9DE" />
       <SolidColorBrush x:Key="MjrCard" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="MjrPill" Color="#E9E9EE" />
+      <SolidColorBrush x:Key="MjrPillHover" Color="#DEDEE4" />
+      <SolidColorBrush x:Key="MjrTabActive" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="MjrTabInactive" Color="#E9E9EE" />
 
-      <!-- Tombol: pil membulat, hover tint teal, border teal saat hover. -->
+      <!-- Font ikon vektor Windows (pengganti emoji/tofu). -->
+      <FontFamily x:Key="MjrIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+      <!-- Tombol umum: pil membulat, hover tint aksen. -->
       <Style TargetType="Button">
-        <Setter Property="Background" Value="#FFFFFF" />
-        <Setter Property="BorderBrush" Value="{StaticResource MjrBorder}" />
+        <Setter Property="Background" Value="{DynamicResource MjrCard}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MjrBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Foreground" Value="{StaticResource MjrForeground}" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
         <Setter Property="Padding" Value="10,6" />
         <Setter Property="Margin" Value="2" />
         <Setter Property="Cursor" Value="Hand" />
@@ -37,11 +46,11 @@
               </Border>
               <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                  <Setter Property="Background" Value="{StaticResource MjrAccentHover}" />
-                  <Setter Property="BorderBrush" Value="{StaticResource MjrAccent}" />
+                  <Setter Property="Background" Value="{DynamicResource MjrAccentHover}" />
+                  <Setter Property="BorderBrush" Value="{DynamicResource MjrAccent}" />
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
-                  <Setter Property="Background" Value="{StaticResource MjrAccentTint}" />
+                  <Setter Property="Background" Value="{DynamicResource MjrAccentTint}" />
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                   <Setter Property="Opacity" Value="0.55" />
@@ -52,12 +61,60 @@
         </Setter>
       </Style>
 
-      <!-- Kotak teks: pil membulat, border teal saat fokus. -->
-      <Style TargetType="TextBox">
-        <Setter Property="Background" Value="#FFFFFF" />
-        <Setter Property="BorderBrush" Value="{StaticResource MjrBorder}" />
+      <!-- Tombol ikon toolbar H1: tanpa bingkai, hover pil halus.
+           Target klik 36x32 (aksesibilitas), ikon vektor 14px. -->
+      <Style x:Key="MjrIconButton" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
+        <Setter Property="FontFamily" Value="{StaticResource MjrIconFont}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Width" Value="36" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Margin" Value="1" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                      CornerRadius="8">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MjrPillHover}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                  <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MjrAccentTint}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                  <Setter Property="Opacity" Value="0.4" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+
+      <!-- Grup pil kaca toolbar (sidebar+dropdown, back/forward,
+           share/+/overview): satu Border membulat berisi tombol ikon. -->
+      <Style x:Key="MjrGlassPill" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource MjrPill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MjrBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Foreground" Value="{StaticResource MjrForeground}" />
+        <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="Padding" Value="3,2" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+      </Style>
+
+      <!-- Kotak teks: pil membulat, border aksen saat fokus. -->
+      <Style TargetType="TextBox">
+        <Setter Property="Background" Value="{DynamicResource MjrCard}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MjrBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource MjrForeground}" />
         <Setter Property="Padding" Value="8,5" />
         <Setter Property="Margin" Value="2" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -74,7 +131,7 @@
               </Border>
               <ControlTemplate.Triggers>
                 <Trigger Property="IsFocused" Value="True">
-                  <Setter Property="BorderBrush" Value="{StaticResource MjrAccent}" />
+                  <Setter Property="BorderBrush" Value="{DynamicResource MjrAccent}" />
                   <Setter Property="BorderThickness" Value="1.5" />
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
@@ -86,26 +143,39 @@
         </Setter>
       </Style>
 
-      <!-- Pil alamat ala Safari: tanpa bingkai sendiri, bentuknya dari Border
-           pembungkus di MainWindow.xaml; fokus = tint teal halus. -->
+      <!-- PasswordBox senada TextBox (kunci API/debrid tidak terlihat). -->
+      <Style TargetType="PasswordBox">
+        <Setter Property="Background" Value="{DynamicResource MjrCard}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MjrBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource MjrForeground}" />
+        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="Margin" Value="2" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+      </Style>
+
+      <!-- Pil alamat ala Safari: tanpa bingkai sendiri, bentuknya dari
+           Border pembungkus; domain di tengah saat tidak diedit. -->
       <Style x:Key="AddressPillTextBox" TargetType="TextBox">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Foreground" Value="{StaticResource MjrForeground}" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource MjrForeground}" />
         <Setter Property="Padding" Value="4,2" />
         <Setter Property="Margin" Value="0" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="TextBox">
-              <Border Background="{TemplateBinding Background}">
+              <Border Background="{TemplateBinding Background}" CornerRadius="8">
                 <ScrollViewer x:Name="PART_ContentHost"
                               Margin="{TemplateBinding Padding}"
                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
               </Border>
               <ControlTemplate.Triggers>
                 <Trigger Property="IsFocused" Value="True">
-                  <Setter Property="Background" Value="{StaticResource MjrAccentHover}" />
+                  <Setter Property="Background" Value="{DynamicResource MjrAccentHover}" />
                 </Trigger>
               </ControlTemplate.Triggers>
             </ControlTemplate>
@@ -113,24 +183,25 @@
         </Setter>
       </Style>
 
-      <!-- Item daftar (NavList + kategori Tools): pil membulat, terpilih = tint teal. -->
+      <!-- Item daftar (NavList + kategori Tools): pil membulat,
+           terpilih = kartu putih + teks aksen (ala mockup H1). -->
       <Style TargetType="ListBoxItem">
         <Setter Property="Padding" Value="10,8" />
         <Setter Property="Margin" Value="2,2" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="ListBoxItem">
-              <Border x:Name="Bd" Background="Transparent" CornerRadius="8"
+              <Border x:Name="Bd" Background="Transparent" CornerRadius="10"
                       Padding="{TemplateBinding Padding}">
                 <ContentPresenter />
               </Border>
               <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                  <Setter TargetName="Bd" Property="Background" Value="{StaticResource MjrAccentHover}" />
+                  <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MjrPillHover}" />
                 </Trigger>
                 <Trigger Property="IsSelected" Value="True">
-                  <Setter TargetName="Bd" Property="Background" Value="{StaticResource MjrAccentTint}" />
-                  <Setter Property="Foreground" Value="{StaticResource MjrAccent}" />
+                  <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MjrTabActive}" />
                   <Setter Property="FontWeight" Value="SemiBold" />
                 </Trigger>
               </ControlTemplate.Triggers>
@@ -139,24 +210,45 @@
         </Setter>
       </Style>
 
-      <!-- ComboBox: sentuhan ringan saja, tanpa template kustom. -->
+      <!-- ComboBox + ListView + menu: ikut token tema. -->
       <Style TargetType="ComboBox">
         <Setter Property="Padding" Value="8,5" />
         <Setter Property="Margin" Value="2" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
       </Style>
 
-      <!-- ListView: bingkai tipis, latar putih. -->
       <Style TargetType="ListView">
-        <Setter Property="Background" Value="#FFFFFF" />
-        <Setter Property="BorderBrush" Value="{StaticResource MjrBorder}" />
+        <Setter Property="Background" Value="{DynamicResource MjrCard}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MjrBorder}" />
         <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
+      </Style>
+
+      <Style TargetType="ContextMenu">
+        <Setter Property="Background" Value="{DynamicResource MjrCard}" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MjrBorder}" />
+      </Style>
+
+      <Style TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
+        <Setter Property="Padding" Value="10,6" />
       </Style>
 
       <!-- StatusBar: datar, senada sidebar. -->
       <Style TargetType="StatusBar">
-        <Setter Property="Background" Value="{StaticResource MjrSidebar}" />
-        <Setter Property="Foreground" Value="{StaticResource MjrMuted}" />
+        <Setter Property="Background" Value="{DynamicResource MjrSidebar}" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrMuted}" />
+      </Style>
+
+      <!-- Teks dasar ikut tema (judul halaman, label). -->
+      <Style TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
+      </Style>
+
+      <Style TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
       </Style>
     </ResourceDictionary>
   </Application.Resources>
