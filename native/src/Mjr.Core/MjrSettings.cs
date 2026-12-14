@@ -69,6 +69,8 @@ public sealed class MjrSettings
     public List<WebAppEntry> WebApps { get; set; } = new();
     public List<string> Profiles { get; set; } = new() { "Pribadi", "Kerja" };
     public bool HideIpEnabled { get; set; }
+    /// <summary>Wallpaper halaman awal ala Safari (v0.8.16): none/aurora/sunset/ocean/graphite.</summary>
+    public string StartPageWallpaper { get; set; } = "aurora";
 
     /// <summary>Toast saat unduhan selesai (v0.8.8, port iOS
     /// notificationsEnabled). Default nyala.</summary>

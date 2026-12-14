@@ -122,7 +122,7 @@ public sealed record StartPageSectionConfig(string Id, bool Visible = true)
 public static class StartPageSections
 {
     public static readonly string[] Order =
-        ["favorites", "privacy", "reading", "recent", "frequent", "recommended"];
+        ["favorites", "frequent", "privacy", "reading", "devicetabs", "downloads", "recommended"];
 
     public static readonly Dictionary<string, string> Titles = new()
     {
@@ -132,6 +132,8 @@ public static class StartPageSections
         ["recent"] = "Terakhir Dikunjungi",
         ["frequent"] = "Sering Dikunjungi",
         ["recommended"] = "Rekomendasi",
+        ["devicetabs"] = "Tab Perangkat Lain",
+        ["downloads"] = "Unduhan Terakhir",
     };
 }
 
