@@ -141,7 +141,14 @@ public partial class MainWindow
     {
         BookmarksBarHost.Child = null;
         var strip = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var b in MjrSettings.Load().Bookmarks)
+        var bookmarks = MjrSettings.Load().Bookmarks;
+        if (bookmarks.Count == 0)
+            strip.Children.Add(new TextBlock
+            {
+                Text = I18n.Tr("Belum ada bookmark — Ctrl+D untuk menambah"),
+                Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center,
+            });
+        foreach (var b in bookmarks)
         {
             var bookmark = b;
             var btn = new Button

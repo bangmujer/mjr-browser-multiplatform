@@ -371,6 +371,10 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuEntry("Unduh semua media (ZIP)",
             () => DownloadAllMediaZip(imagesOnly: false)));
         menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry(I18n.Tr("Bilah bookmark\tCtrl+Shift+O"), ToggleBookmarksBar));
+        menu.Items.Add(BuildDohMenu());
+        menu.Items.Add(MenuEntry(I18n.Tr("MJR Sync…"), ShowSyncDialog));
+        menu.Items.Add(BuildSafariMenu());
         menu.Items.Add(MenuEntry("Laporan privasi", ShowPrivacyReport));
         menu.Items.Add(MenuEntry("Cookie situs ini", ShowCookiesDialog));
         menu.Items.Add(MenuEntry("Hapus data…", ShowClearDataDialog));
@@ -2046,6 +2050,7 @@ public partial class MainWindow : Window
         }
         settings.Bookmarks.Add(new Bookmark(Guid.NewGuid().ToString(), _activeTab!.Title, url));
         settings.Save();
+        BuildBookmarksBar();
         StatusText.Text = "Ditambahkan ke favorit.";
     }
 
