@@ -261,7 +261,8 @@ public partial class MainWindow
             panel.Children.Add(box);
             return box;
         }
-        var endpoint = Field("Endpoint Worker Cloudflare", settings.SyncEndpoint);
+        var endpoint = Field("Endpoint Worker Cloudflare",
+            settings.SyncEndpoint.Length > 0 ? settings.SyncEndpoint : MjrSync.DefaultEndpoint);
         var token = Field("Token perangkat", settings.SyncToken);
         panel.Children.Add(new TextBlock { Text = I18n.Tr("Passphrase sync"), Margin = new Thickness(0, 8, 0, 2) });
         var pass = new PasswordBox();
@@ -302,10 +303,25 @@ public partial class MainWindow
                 var client = new MjrSync.Client
                 {
                     Endpoint = s.SyncEndpoint, Token = s.SyncToken,
-                    Passphrase = pass.Password, DeviceId = s.SyncDeviceId,
+                    Passphrase = pass.Password,
                 };
-                foreach (var col in new[] { "bookmarks", "readingList", "settings" })
-                    await client.PushAsync(col, MjrSync.LocalPayload(col), ++s.SyncVersion);
+                if (s.SyncToken.Length == 0)
+                {
+                    var (deviceId, token) = await client.PairAsync(
+                        Environment.MachineName);
+                    s.SyncDeviceId = deviceId;
+                    s.SyncToken = token;
+                    s.Save();
+                }
+                foreach (var col in new[] { "bookmarks", "reading-list", "settings" })
+                {
+                    var remote = await client.PullAsync(col);
+                    var baseVersion = remote?.Version ?? 0;
+                    if (!await client.PushAsync(col,
+                            MjrSync.LocalPayload(col), baseVersion))
+                        throw new InvalidOperationException(
+                            I18n.Tr("Konflik sync; coba lagi."));
+                }
                 s.SyncLastUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 s.Save();
                 status.Text = I18n.Tr("Sync selesai.");

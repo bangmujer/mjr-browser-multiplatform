@@ -504,7 +504,7 @@
                 <ComboBoxItem Content="Premium Dark" Tag="premium-dark" />
                 <ComboBoxItem Content="Premium Light" Tag="premium-light" />
               </ComboBox>
-              <TextBlock Text="Bahasa antarmuka (menu utama; berlaku penuh sesudah restart)" Margin="0,10,0,2" />
+              <TextBlock Text="Bahasa antarmuka (berlaku langsung)" Margin="0,10,0,2" />
               <ComboBox x:Name="ToolsLangBox" Width="220" HorizontalAlignment="Left"
                         SelectionChanged="ToolsLangBox_Changed">
                 <ComboBoxItem Content="Bahasa Indonesia" Tag="id" />

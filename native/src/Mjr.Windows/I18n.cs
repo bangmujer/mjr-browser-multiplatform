@@ -104,6 +104,11 @@ public static class I18n
                     if (hc.Header is string hh)
                         SetText(hc, hh, v => hc.Header = v);
                     break;
+                case ComboBox:
+                    // Item combo (mis. pilihan bahasa) jangan
+                    // diterjemahkan: selection box tidak refresh
+                    // dan nama bahasa memang tetap (QA v0.8.12).
+                    break;
                 case ContentControl cc:
                     if (cc.Content is string cs)
                         SetText(cc, cs, v => cc.Content = v);

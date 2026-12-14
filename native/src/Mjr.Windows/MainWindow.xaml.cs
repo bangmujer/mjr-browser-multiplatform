@@ -36,7 +36,8 @@ public partial class MainWindow : Window
     /// </summary>
     public static readonly string CefProfileDir = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MisterDownloadManager", "cef-cache");
+        "MisterDownloadManager",
+        "cef-cache-" + (Environment.GetEnvironmentVariable("MJR_PROFILE") ?? "Pribadi"));
 
     public MainWindow()
     {
@@ -1401,8 +1402,11 @@ public partial class MainWindow : Window
             if (!LoadErrorInfo.ShouldShowNetworkError((int)e.ErrorCode)) return;
             OnLoadError(tab, info);
         });
-        bridge.LogMessage += msg =>
-            Dispatcher.Invoke(() => StatusText.Text = msg);
+        bridge.LogMessage += msg => Dispatcher.Invoke(() =>
+        {
+            if (msg.StartsWith("MJR_HIDE|")) OnHideSelector(msg[9..]);
+            else StatusText.Text = msg;
+        });
         browser.AddressChanged += (_, e) => Dispatcher.Invoke(() =>
         {
             var newAddr = e.NewValue as string ?? string.Empty;
@@ -1454,6 +1458,8 @@ public partial class MainWindow : Window
                 && tab.Browser.Address != "about:blank")
             {
                 tab.Browser.GetMainFrame()?.ExecuteJavaScriptAsync(_interceptRules.BuildPushScript());
+                ApplyHideRules(tab);
+                if (tab.IsMuted) ApplyMute(tab);
                 // v0.8.8 freeze timer per situs: bersihkan interval
                 // lama + lumpuhkan timer baru di halaman ini.
                 var host = SiteSettingsStore.HostOf(tab.Browser.Address);
@@ -1876,6 +1882,8 @@ public partial class MainWindow : Window
         // v0.8.2: pintasan lewat pemetaan bersama (Mjr.Core.KeyboardShortcuts).
         // Berfungsi saat fokus di kontrol WPF (address bar, find bar, dll);
         // saat fokus di halaman, MjrKeyboardHandler (CEF) yang menangkap.
+        if (_focusMode && e.Key == Key.Escape)
+        { ToggleFocusMode(); e.Handled = true; return; }
         if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)
             && e.Key == Key.O)
         { ToggleBookmarksBar(); e.Handled = true; return; }
@@ -2291,7 +2299,7 @@ public partial class MainWindow : Window
         var queued = _downloads.Jobs.Count(j => j.Status == DownloadStatus.Queued);
         var summary = _downloads.Jobs.Count == 0
             ? "Belum ada unduhan. Buka halaman video, lalu tekan “Unduh video”."
-            : $"{running} berjalan, {queued} antre, {_downloads.Jobs.Count} total";
+            : $"{running} {I18n.Tr("berjalan")}, {queued} {I18n.Tr("antre")}, {_downloads.Jobs.Count} total";
         if (_downloads.Scheduler.Enabled && !_downloads.Scheduler.IsWithinWindow(DateTime.Now))
             summary += $" • Di luar jadwal unduhan ({_downloads.Scheduler.Start:hh\\:mm}–{_downloads.Scheduler.End:hh\\:mm}) — antrean menunggu";
         DownloadsSummary.Text = summary;
@@ -2379,11 +2387,11 @@ public partial class MainWindow : Window
 
     private static string StatusLabel(DownloadStatus status) => status switch
     {
-        DownloadStatus.Downloading => "Mengunduh",
-        DownloadStatus.Queued => "Antre",
-        DownloadStatus.Paused => "Jeda",
-        DownloadStatus.Completed => "Selesai",
-        DownloadStatus.Failed => "Gagal",
+        DownloadStatus.Downloading => I18n.Tr("Mengunduh"),
+        DownloadStatus.Queued => I18n.Tr("Antre"),
+        DownloadStatus.Paused => I18n.Tr("Jeda"),
+        DownloadStatus.Completed => I18n.Tr("Selesai"),
+        DownloadStatus.Failed => I18n.Tr("Gagal"),
         _ => status.ToString(),
     };
 
@@ -2469,7 +2477,7 @@ public partial class MainWindow : Window
         {
             DownloadDetail.Children.Add(new TextBlock
             {
-                Text = "Pilih download", FontSize = 16, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4),
+                Text = I18n.Tr("Pilih download"), FontSize = 16, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4),
             });
             DownloadDetail.Children.Add(new TextBlock
             {
@@ -3871,7 +3879,7 @@ public partial class MainWindow : Window
         ToolsCobaltBox.Text = s.CobaltInstance;
         foreach (var (svc, box) in _debridKeyBoxes) box.Password = s.GetDebridKey(svc) ?? "";
         var count = HistoryStore.Load().Count;
-        ToolsClearHistoryBtn.Content = "Hapus semua riwayat (" + count + ")";
+        ToolsClearHistoryBtn.Content = I18n.Tr("Hapus semua riwayat") + " (" + count + ")";
         ToolsClearHistoryBtn.IsEnabled = count > 0;
         RefreshStorageInfo();
         // v0.8.9 Agent E: tampilan.
