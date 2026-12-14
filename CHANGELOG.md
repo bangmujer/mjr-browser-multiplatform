@@ -6,6 +6,26 @@
 
 - **Port ekstensi browser + native host (belum terbukti jalan)**: ekstensi pendamping ala Mister Download Manager (anefzaoui/misterdownloadmanager, GPLv3, atribusi di `extension/NOTICE.md`) di-rebrand ke folder root `extension/` (host `com.mjrbrowser.host`, kunci upstream dibuang, versi 0.1.0, varian Chrome/Firefox/Safari) + host C# baru `Mjr.NativeHost` (`native/src/Mjr.NativeHost/`, protokol native messaging u32 LE + JSON, jawaban aman default, START_WAIT 20 detik) yang menulis job unduhan ke folder antrean; intake Windows (`ExtensionIntake` + `ExtensionJobWatcher` + jendela Tools "Ekstensi Browser") memasukkan job ke DownloadManager yang sudah ada. Cookie login diteruskan lewat file job dan file job bercookie dihapus watcher sesudah diproses (keputusan user 2026-12-13). Belum ada bukti compile/publish host di CI, belum ada store listing (pengajuan Chrome Web Store/AMO langkah akun user), belum ada uji perangkat — jangan klaim unduhan dari Chrome/Firefox masuk antrean MJR sebelum uji perangkat membuktikannya. Utang v1: perintah menu, daftar link, dan pemilih kualitas video HLS/DASH ditolak host dengan jawaban unsupported. VERSION tidak di-bump (tetap 0.8.6).
 
+## 0.8.7
+
+### Security
+
+- **Nonce bridge JS → native (Windows, Linux, Android)**: kelima channel `MjrLog/MjrMedia/MjrShare/MjrDevTools/MjrMeterOCR` yang terekspos ke semua situs kini wajib membawa nonce per tab/WebView (16 byte acak) yang hanya hidup di closure prelude injeksi; pesan tanpa nonce yang cocok dibuang, jadi situs tidak bisa lagi spoof media/share/forensik atau menyelesaikan `EvalAsync`. Flag tracking-protection Ketat yang sebelumnya tidak diteruskan di Windows kini disambungkan (paritas Linux/Android).
+- **Allowlist skema link AI (Windows)**: hyperlink markdown AI hanya `http/https` yang bisa diklik; skema lain (`file:`, handler protokol Windows, dll.) tampil sebagai teks biasa dan tidak pernah di-`Process.Start`. URL rusak tidak lagi berpotensi crash.
+- **Token berbagi berkas LAN diperkeras**: token 4 byte → 16 byte (128-bit), perbandingan waktu-tetap, dan rate-limit per IP (10 percobaan token gagal dalam 5 menit → IP diblokir 5 menit dengan 429).
+- **Autofill wajib HTTPS (Windows, Linux, Android)**: kata sandi tersimpan tidak lagi diisi ke halaman HTTP (pengecualian loopback); sebelumnya host cocok saja sudah cukup.
+- **Kolom rahasia tersembunyi (Windows)**: kunci API AI, kunci debrid, dan cookie ndus Terabox kini `PasswordBox`, bukan teks polos.
+
+### Added
+
+- **Redesign UI/UX Windows H1 — Safari Asli + Kontrol Chrome** (keputusan Ruslim 2026-12-15, dari audit langsung di Wine): satu toolbar ramping pil kaca ala Safari Tahoe (pil sidebar+dropdown, back/forward tersegmentasi, pil alamat di tengah dengan domain di tengah + gembok HTTPS + reload di dalam pil, pil bagikan/tab baru/overview) ditambah avatar profil + menu titik tiga ala Chrome; aksi sekunder pindah ke menu titik tiga sehingga toolbar tidak pernah overflow/terpotong lagi. Tab pil melayang berfavicon di baris bawah toolbar. Sidebar 3 keadaan — penuh / rel ikon saja / sembunyi total — toggle toolbar + `Ctrl+Shift+B`, diingat antar-restart (`MjrSettings.SidebarState`). Tema terang/gelap mengikuti Windows (termasuk perubahan saat berjalan), aksen mengikuti warna aksen Windows, backdrop Mica di Windows 11 dengan fallback solid. Ikon vektor Segoe Fluent Icons menggantikan emoji (tidak ada lagi tofu). Saran alamat dari riwayat + favorit ala omnibox. Esc menutup semua dialog. Label versi sidebar + Tentang membaca `MjrVersion.Current` (sebelumnya basi "v0.8.0"). Halaman Musik jadi keadaan kosong yang jujur (sebelumnya teks dev "dibangun di slice berikutnya"). Label "Tempel link" + "Checksum (opsional)" di halaman Unduh. Status bar tidak lagi nyangkut "Memuat…". Target klik toolbar 36px + tooltip + nama aksesibilitas. Belum terbukti di Windows asli — verifikasi lokal: build Release 0 error + harness; tampilan/Mica/ikon perlu uji perangkat Ruslim.
+- **Pintasan Ctrl+Shift+B** di pemetaan bersama (`Mjr.Core.KeyboardShortcuts` + cerminan Kotlin): toggle sidebar di Windows; Linux/Android menerima pemetaan tapi belum punya sidebar 3 keadaan (tidak berpengaruh di sana).
+
+### Fixed
+
+- **"Unduh video" di halaman YouTube**: detektor media tidak pernah menangkap URL di watch page (MSE `blob:`), jadi tombol selalu menjawab "Belum ada media terdeteksi". Kini halaman tonton YouTube (watch/shorts/live/youtu.be) diarahkan ke resolver link yang sama seperti Tempel Link.
+- **Dua tes meter Android yang gagal di head sebelumnya**: `V083ETest.voltageWithFewerThanThreeDigitsReturnsReadingUnchanged` contohnya keliru ("22,9" punya 3 digit total dan memang ternormalisasi jadi "229", sama seperti port iOS di `Mjr.Core`) — contoh diganti fase 2 digit sungguhan; `MeterTextLines.firstNumberToken("88,")` kini mengembalikan "88" (pemisah ekor dibuang sebelum cek valid — sebelumnya kode pemotongan tidak pernah tercapai untuk kasus itu).
+
 ## 0.8.6
 
 ### Added
