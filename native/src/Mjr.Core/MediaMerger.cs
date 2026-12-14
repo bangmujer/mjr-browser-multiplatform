@@ -5,13 +5,26 @@ namespace Mjr.Core;
 /// <summary>
 /// Gabung trek video-only + audio-only jadi satu MP4 (port iOS: merge DASH
 /// via AVFoundation passthrough — di sini via ffmpeg, tanpa re-encode).
-/// ffmpeg TIDAK dibundel: dipakai yang sudah terpasang di sistem
-/// (Windows: `ffmpeg` di PATH; Linux: paket ffmpeg). Kalau tidak ada,
-/// IsAvailable() false dan UI menampilkan pesan install, bukan gagal diam-diam.
+/// ffmpeg dibundel di installer Windows (ffmpeg.exe di samping
+/// aplikasi, v0.8.11); bila tidak ada, fallback `ffmpeg` di PATH
+/// (Linux: paket ffmpeg). Kalau dua-duanya tidak ada, IsAvailable()
+/// false dan UI menampilkan pesan, bukan gagal diam-diam.
 /// Android tidak memakai file ini — MediaMuxer (lihat MediaMerger.kt).
 /// </summary>
 public static class MediaMerger
 {
+    /// <summary>ffmpeg.exe di samping aplikasi (bundel installer)
+    /// didahulukan; selain itu nama "ffmpeg" dari PATH.</summary>
+    private static string FfmpegPath
+    {
+        get
+        {
+            var bundled = Path.Combine(AppContext.BaseDirectory,
+                OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
+            return File.Exists(bundled) ? bundled : "ffmpeg";
+        }
+    }
+
     /// <summary>Cari ffmpeg di PATH (cek `ffmpeg -version` cepat, timeout 5 dtk).</summary>
     public static bool IsAvailable()
     {
@@ -19,7 +32,7 @@ public static class MediaMerger
         {
             using var p = Process.Start(new ProcessStartInfo
             {
-                FileName = "ffmpeg",
+                FileName = FfmpegPath,
                 Arguments = "-version",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -51,7 +64,7 @@ public static class MediaMerger
         {
             StartInfo = new ProcessStartInfo
             {
-                FileName = "ffmpeg",
+                FileName = FfmpegPath,
                 Arguments = args,
                 RedirectStandardError = true,
                 RedirectStandardOutput = true,
