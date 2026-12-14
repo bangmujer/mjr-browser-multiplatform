@@ -100,3 +100,5 @@ Every feature below is implemented in the code. Anything not listed here is not 
 - Per-platform themes: Android Material 3, Windows Fluent (approximation), Linux Adwaita (approximation).
 - Chrome extensions (v0.7.0, desktop only): paste a Chrome Web Store URL or 32-letter ID — Chromium downloads and installs it in the background, auto-updates, active on next launch; Load Unpacked works immediately on Linux (via CefGlue) and on next launch on Windows (via `--load-extension`); manage enable/disable/uninstall in-app. Android WebView cannot run Chrome extensions at all.
 - Widevine DRM (v0.7.0, desktop): Chromium downloads the CDM via the component updater; status view + "Pasang sekarang" (opens the EME test page). CDM is software (L3) on an unverified host — Verified Media Path services may refuse or cap quality. Android WebView already supports EME/Widevine natively.
+
+- Fitur Chrome: pin/mute tab, split view, bookmarks bar (Ctrl+Shift+O), DNS over HTTPS; MJR Sync via Cloudflare Worker (enkripsi ujung-ke-ujung) — v0.8.13.

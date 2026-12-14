@@ -120,3 +120,5 @@ History lives in a local JSON file, settings in SharedPreferences, passwords and
 GPL-3.0 — see [LICENSE](LICENSE). Port of [MJR Browser (iOS)](https://github.com/bangmujer/mjr-browser-ios-macos) by Bang Mujer. YouTube via [YoutubeExplode](https://github.com/Tyrrrz/YoutubeExplode) (.NET) + Innertube HTTP (Kotlin), torrents via [MonoTorrent](https://github.com/mono/MonoTorrent) (C#) + a hand-written BitTorrent client (Kotlin), social downloads via [Cobalt](https://cobalt.tools/).
 
 - Windows Hello asli (UserConsentVerifier, fallback PIN) + bahasa UI penuh 6 bahasa tanpa restart (v0.8.12).
+
+- Fitur Chrome: pin/mute tab, split view, bookmarks bar (Ctrl+Shift+O), DNS over HTTPS; MJR Sync via Cloudflare Worker (enkripsi ujung-ke-ujung) — v0.8.13.
