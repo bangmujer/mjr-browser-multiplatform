@@ -29,6 +29,18 @@ jobs:
       - run: dotnet build native/Mjr.sln -c Release --nologo
       - run: dotnet publish native/src/Mjr.Windows/Mjr.Windows.csproj -c Release -r win-x64 --self-contained true -o publish-windows-native --nologo
       - run: dotnet publish native/src/Mjr.NativeHost/Mjr.NativeHost.csproj -c Release -r win-x64 --self-contained true -o publish-windows-native --nologo
+      # ffmpeg dibundel supaya merge video+audio YouTube jalan di
+      # Windows bersih tanpa ffmpeg di PATH (laporan QA v0.8.10).
+      - name: Bundle ffmpeg
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\ffmpeg.zip"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $exe) { throw "ffmpeg.exe tidak ditemukan di arsip" }
+          Copy-Item $exe.FullName publish-windows-native\ffmpeg.exe
+          Get-Item publish-windows-native\ffmpeg.exe | Select-Object Name, Length
       - run: choco install innosetup -y
       - run: |
           $ver = (Get-Content VERSION -Raw).Trim()
