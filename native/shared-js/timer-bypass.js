@@ -418,4 +418,9 @@
   else document.addEventListener('DOMContentLoaded', startObserver);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
   else scan();
+  // Sfile (iOS v1.3.19 terbukti): arm sejak awal di halaman file
+  // supaya countdown langsung kelewat tanpa menunggu tap.
+  try {
+    if (/(^|\.)sfile\./i.test(location.hostname)) armEpisode(null);
+  } catch (e) {}
 })();
