@@ -55,6 +55,10 @@ jobs:
           $exe = Get-ChildItem publish-windows-native -Filter MJRBrowser.exe | Select-Object -First 1
           $proc = Start-Process $exe.FullName -PassThru -RedirectStandardError (Join-Path $shotDir "stderr.txt") -RedirectStandardOutput (Join-Path $shotDir "stdout.txt")
           Start-Sleep -Seconds 15
+          Add-Type -Name Win -Namespace Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
+          [Native.Win]::ShowWindow($proc.MainWindowHandle, 3) | Out-Null
+          [Native.Win]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
+          Start-Sleep -Seconds 2
           if ($proc.HasExited) {
             Write-Host "::error::App Windows keluar saat launch, exit $($proc.ExitCode), exe $($exe.FullName)"
             Get-WinEvent -LogName Application -MaxEvents 100 -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match "Application Error|\.NET Runtime|Windows Error" } | Format-List TimeCreated, ProviderName, Id, Message
@@ -120,6 +124,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android-native/**/*.gradle*', 'android-native/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
