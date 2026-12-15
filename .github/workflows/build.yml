@@ -61,7 +61,7 @@ jobs:
           $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
           $g = [System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-          $bmp.Save("windows-screenshots/windows-startpage.png")
+          $bmp.Save((Join-Path $PWD "windows-screenshots/windows-startpage.png"))
           Stop-Process -Id $proc.Id -Force
           Get-ChildItem windows-screenshots
       - uses: actions/upload-artifact@v4
@@ -131,10 +131,16 @@ jobs:
       # Smoke test + screenshot di emulator runner (Ruslim
       # 2026-12-15): install APK, buka app, tunggu, screenshot.
       # Crash saat launch = job gagal.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
       - name: Emulator smoke test + screenshot
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 33
+          target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-linux-hw-accel: false
