@@ -3820,15 +3820,19 @@ public partial class MainWindow : Window
                 Padding = new Thickness(12, 10, 12, 10),
                 HorizontalContentAlignment = HorizontalAlignment.Left,
             };
-            var stack = new StackPanel();
-            var head = new StackPanel { Orientation = Orientation.Horizontal };
-            head.Children.Add(new TextBlock { Text = card.Icon, FontFamily = (System.Windows.Media.FontFamily)FindResource("MjrIconFont"), FontSize = 18, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
-            head.Children.Add(new TextBlock { Text = card.Title, FontWeight = FontWeights.Bold, FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
-            stack.Children.Add(head);
-            stack.Children.Add(new TextBlock { Text = card.Subtitle, Foreground = System.Windows.Media.Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
+            // Redesain profesional: ikon vektor lingkaran pastel
+            // gaya Perkakas iOS di kiri, judul + subjudul di kanan.
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var icon = MjrDesign.PastelIcon(MjrDesign.IconForTitle(card.Title));
+            icon.Margin = new Thickness(0, 0, 12, 0);
+            row.Children.Add(icon);
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Width = 140 };
+            stack.Children.Add(new TextBlock { Text = card.Title, FontWeight = FontWeights.Bold, FontSize = 14 });
+            stack.Children.Add(new TextBlock { Text = card.Subtitle, Foreground = System.Windows.Media.Brushes.Gray, TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 2, 0, 0) });
+            row.Children.Add(stack);
             if (card.Pill != null)
                 stack.Children.Add(new TextBlock { Text = card.Pill, Foreground = System.Windows.Media.Brushes.DodgerBlue, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
-            b.Content = stack;
+            b.Content = row;
             b.Click += (_, _) => card.OnClick();
             ToolsCardGrid.Children.Add(b);
         }
