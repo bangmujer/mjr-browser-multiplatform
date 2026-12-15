@@ -45,13 +45,37 @@ jobs:
       - run: |
           $ver = (Get-Content VERSION -Raw).Trim()
           iscc native/installer/windows/installer.iss /DMyAppVersion=$ver
+      # Smoke test + screenshot Windows (Ruslim 2026-12-15):
+      # jalankan app hasil publish, proses wajib hidup, screenshot.
+      - name: Windows smoke test + screenshot
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force windows-screenshots | Out-Null
+          $exe = Get-ChildItem publish-windows-native -Filter *.exe | Where-Object { $_.Name -notmatch 'ffmpeg|NativeHost' } | Select-Object -First 1
+          $proc = Start-Process $exe.FullName -PassThru
+          Start-Sleep -Seconds 15
+          if ($proc.HasExited) { throw "App Windows crash saat launch, exit $($proc.ExitCode)" }
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bmp.Save("windows-screenshots/windows-startpage.png")
+          Stop-Process -Id $proc.Id -Force
+          Get-ChildItem windows-screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: windows-screenshots/
       - uses: actions/upload-artifact@v4
         with:
           name: mjr-windows-native
           path: native/installer/windows/installer-out/MJRBrowser-Windows-Setup.exe
 
+  # Linux dinyalakan lagi (Ruslim 2026-12-15): tes semua platform
+  # tiap build hijau + screenshot Xvfb.
   build-linux-native:
-    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +85,24 @@ jobs:
       - run: dotnet build native/src/Mjr.Linux/Mjr.Linux.csproj -c Release --nologo
       - run: dotnet publish native/src/Mjr.Linux/Mjr.Linux.csproj -c Release -r linux-x64 --self-contained true -o publish-linux-native --nologo
       - run: bash native/installer/linux/build-deb.sh publish-linux-native "$(cat VERSION | tr -d '[:space:]')" MJRBrowser-linux.deb
+      - name: Linux smoke test + screenshot (Xvfb)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb imagemagick libgtk-3-0 > /dev/null
+          mkdir -p linux-screenshots
+          Xvfb :99 -screen 0 1280x800x24 &
+          sleep 2
+          DISPLAY=:99 ./publish-linux-native/MJRBrowser &
+          APP_PID=$!
+          sleep 15
+          kill -0 $APP_PID || { echo "App Linux crash saat launch"; exit 1; }
+          DISPLAY=:99 import -window root linux-screenshots/linux-startpage.png || true
+          kill $APP_PID || true
+          ls -l linux-screenshots/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-screenshots
+          path: linux-screenshots/
       - uses: actions/upload-artifact@v4
         with:
           name: mjr-linux-native
@@ -101,6 +143,9 @@ jobs:
             adb shell pidof com.bangmujer.mjrbrowser || (adb logcat -d | tail -100; exit 1)
             mkdir -p android-screenshots
             adb exec-out screencap -p > android-screenshots/android-startpage.png
+            adb shell input keyevent 3
+            sleep 3
+            adb exec-out screencap -p > android-screenshots/android-launcher.png
             ls -l android-screenshots/
       - uses: actions/upload-artifact@v4
         if: always()
@@ -109,7 +154,7 @@ jobs:
           path: android-screenshots/
 
   publish:
-    needs: [build-windows-native]
+    needs: [build-windows-native, build-linux-native, build-android-native]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -131,6 +176,14 @@ jobs:
         with:
           name: mjr-windows-native
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: mjr-linux-native
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: mjr-android-native
+          path: dist
       - run: |
           VER="${{ steps.version.outputs.version }}"
           # Windows saja selama rangkaian port gap iOS (Linux/Android
@@ -138,6 +191,10 @@ jobs:
           # salin (bukan mv) supaya aset tanpa versi ikut tertimpa.
           mv dist/MJRBrowser-Windows-Setup.exe "dist/MJRBrowser-v$VER-Windows-Setup.exe"
           cp "dist/MJRBrowser-v$VER-Windows-Setup.exe" dist/MJRBrowser-Windows-Setup.exe
+          mv dist/MJRBrowser-linux.deb "dist/MJRBrowser-v$VER-linux.deb"
+          cp "dist/MJRBrowser-v$VER-linux.deb" dist/MJRBrowser-linux.deb
+          mv dist/app-debug.apk "dist/MJRBrowser-v$VER-Android.apk"
+          cp "dist/MJRBrowser-v$VER-Android.apk" dist/MJRBrowser-Android.apk
           ls -la dist
       # Standard release notes (see .github/scripts/make-release-body.sh):
       # What's New / Improvements / Bug Fixes come from CHANGELOG.md,
@@ -156,6 +213,10 @@ jobs:
           files: |
             dist/MJRBrowser-v${{ steps.version.outputs.version }}-Windows-Setup.exe
             dist/MJRBrowser-Windows-Setup.exe
+            dist/MJRBrowser-v${{ steps.version.outputs.version }}-linux.deb
+            dist/MJRBrowser-linux.deb
+            dist/MJRBrowser-v${{ steps.version.outputs.version }}-Android.apk
+            dist/MJRBrowser-Android.apk
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -164,6 +225,10 @@ jobs:
           files: |
             dist/MJRBrowser-v${{ steps.version.outputs.version }}-Windows-Setup.exe
             dist/MJRBrowser-Windows-Setup.exe
+            dist/MJRBrowser-v${{ steps.version.outputs.version }}-linux.deb
+            dist/MJRBrowser-linux.deb
+            dist/MJRBrowser-v${{ steps.version.outputs.version }}-Android.apk
+            dist/MJRBrowser-Android.apk
       # Bersihkan aset berversi lama di rilis latest (action-gh-release
       # tidak menghapusnya; latest sempat menumpuk 9 aset).
       - name: Clean old versioned assets from latest
