@@ -191,7 +191,10 @@ public sealed class BrowserBridge
         try
         {
             _injectionScript ??= BuildCurrentInjectionScript();
-            e.Frame.ExecuteJavaScriptAsync(_injectionScript);
+            // Guard IsValid (bug Cubmu QA v0.8.28): frame bisa berganti
+            // navigasi sebelum injeksi; lewati frame tak valid.
+            if (e.Frame.IsValid)
+                e.Frame.ExecuteJavaScriptAsync(_injectionScript);
         }
         catch (Exception ex)
         {
