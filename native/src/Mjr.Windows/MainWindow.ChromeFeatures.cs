@@ -271,6 +271,33 @@ public partial class MainWindow
         var endpoint = Field("Endpoint Worker Cloudflare",
             settings.SyncEndpoint.Length > 0 ? settings.SyncEndpoint : MjrSync.DefaultEndpoint);
         var token = Field("Token perangkat", settings.SyncToken);
+        // Token pairing tampil tersamar + tombol salin (keluhan Ruslim
+        // 2026-12-15: token tersimpan tidak kelihatan di iPhone).
+        var tokenRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+        var tokenMasked = new TextBlock
+        {
+            Text = settings.SyncToken.Length > 12
+                ? settings.SyncToken[..6] + "…" + settings.SyncToken[^4..]
+                : (settings.SyncToken.Length > 0 ? "tersimpan" : "belum pairing — terisi otomatis saat sync pertama"),
+            Foreground = System.Windows.Media.Brushes.Gray,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        tokenRow.Children.Add(tokenMasked);
+        var copyToken = new Button { Content = "Salin token", Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
+        copyToken.Click += (_, _) =>
+        {
+            var t = MjrSettings.Load().SyncToken;
+            if (t.Length > 0) Clipboard.SetText(t);
+        };
+        tokenRow.Children.Add(copyToken);
+        panel.Children.Add(tokenRow);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Kolom token kosong = pairing otomatis saat sync pertama. Passphrase pilihanmu sendiri, sama di semua perangkat.",
+            Foreground = System.Windows.Media.Brushes.Gray,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 0),
+        });
         panel.Children.Add(new TextBlock { Text = I18n.Tr("Passphrase sync"), Margin = new Thickness(0, 8, 0, 2) });
         var pass = new PasswordBox();
         panel.Children.Add(pass);
@@ -314,11 +341,13 @@ public partial class MainWindow
                 };
                 if (s.SyncToken.Length == 0)
                 {
-                    var (deviceId, token) = await client.PairAsync(
+                    var (deviceId, pairedToken) = await client.PairAsync(
                         Environment.MachineName);
                     s.SyncDeviceId = deviceId;
-                    s.SyncToken = token;
+                    s.SyncToken = pairedToken;
                     s.Save();
+                    tokenMasked.Text = pairedToken.Length > 12
+                        ? pairedToken[..6] + "…" + pairedToken[^4..] : "tersimpan";
                 }
                 foreach (var col in new[] { "bookmarks", "reading-list", "settings" })
                 {
