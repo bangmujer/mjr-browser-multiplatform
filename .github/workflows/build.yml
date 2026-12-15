@@ -168,7 +168,7 @@ jobs:
             adb shell pidof com.bangmujer.mjrbrowser || (adb logcat -d | tail -100; exit 1)
             mkdir -p android-screenshots
             adb exec-out screencap -p > android-screenshots/android-startpage.png
-            adb shell input tap 270 2280; sleep 3; adb exec-out screencap -p > android-screenshots/android-page-1.png
+            adb shell input tap 540 1400; sleep 2; adb shell input tap 270 2280; sleep 3; adb exec-out screencap -p > android-screenshots/android-page-1.png
             adb shell input tap 450 2280; sleep 3; adb exec-out screencap -p > android-screenshots/android-page-2.png
             adb shell input tap 630 2280; sleep 3; adb exec-out screencap -p > android-screenshots/android-page-3.png
             adb shell input tap 810 2280; sleep 3; adb exec-out screencap -p > android-screenshots/android-page-4.png
