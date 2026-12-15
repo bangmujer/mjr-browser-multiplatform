@@ -166,7 +166,7 @@
           <!-- Strip tab pil compact ala Safari Tahoe: rapat dekat
                address pill, satu baris dengan toolbar (v0.8.17). -->
           <ScrollViewer Grid.Column="3" Margin="8,0,8,0"
-                        HorizontalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Hidden"
                         VerticalScrollBarVisibility="Disabled"
                         VerticalAlignment="Center">
             <StackPanel x:Name="TabStrip" Orientation="Horizontal" />
