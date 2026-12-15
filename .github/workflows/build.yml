@@ -53,9 +53,14 @@ jobs:
         run: |
           $shotDir = Join-Path $env:GITHUB_WORKSPACE "windows-screenshots"; New-Item -ItemType Directory -Force $shotDir | Out-Null
           $exe = Get-ChildItem publish-windows-native -Filter *.exe | Where-Object { $_.Name -notmatch 'ffmpeg|NativeHost' } | Select-Object -First 1
-          $proc = Start-Process $exe.FullName -PassThru
+          $proc = Start-Process $exe.FullName -PassThru -RedirectStandardError (Join-Path $shotDir "stderr.txt") -RedirectStandardOutput (Join-Path $shotDir "stdout.txt")
           Start-Sleep -Seconds 15
-          if ($proc.HasExited) { Write-Host "App Windows keluar saat launch, exit $($proc.ExitCode)"; exit 0 }
+          if ($proc.HasExited) {
+            Write-Host "::error::App Windows keluar saat launch, exit $($proc.ExitCode)"
+            Get-WinEvent -LogName Application -MaxEvents 20 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match "Mjr|CefSharp|\.NET" } | Format-List TimeCreated, Id, Message
+            Get-ChildItem $shotDir
+            exit 1
+          }
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
           $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
