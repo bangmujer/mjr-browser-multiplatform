@@ -309,7 +309,7 @@ public sealed class MainWindow : Window
         var vbox = new Box(Orientation.Vertical, 0);
 
         // Header bar ala Adwaita
-        var header = new HeaderBar { Title = "MJR Browser", Subtitle = "v0.8.0 — native GTK", ShowCloseButton = true };
+        var header = new HeaderBar { Title = "MJR Browser", Subtitle = "v" + MjrVersion.Current + " — native GTK", ShowCloseButton = true };
         Titlebar = header;
 
         // Antrean unduhan (Mjr.Core): pulihkan antrean yang belum selesai.
@@ -739,7 +739,7 @@ public sealed class MainWindow : Window
         _toolsClearHistoryBtn.Clicked += (_, _) => { HistoryStore.Clear(); RefreshHistory(); RefreshToolsPage(); };
         toolsOuter.PackStart(_toolsClearHistoryBtn, false, false, 0);
         toolsOuter.PackStart(new Label("Tentang") { Halign = Align.Start }, false, false, 0);
-        toolsOuter.PackStart(new Label("MJR Browser v0.8.0 — port native (Windows WPF, Linux GTK, Android Kotlin) dari MJR Browser iOS (Swift/SwiftUI).\n\nYang sudah ada: browser + downloader (YouTube, MEGA, Terabox, sosial via Cobalt, cloud, short-link resolver) + riwayat unduhan + AI + kata sandi + QR + forensik + berbagi file WiFi.\n\nYang belum di-port: pemutar media / musik (slice 4, ditunda atas arahan Ruslim).") { Halign = Align.Start, Wrap = true }, false, false, 0);
+        toolsOuter.PackStart(new Label("MJR Browser v" + MjrVersion.Current + " — port native (Windows WPF, Linux GTK, Android Kotlin) dari MJR Browser iOS (Swift/SwiftUI).\n\nYang sudah ada: browser + downloader (YouTube, MEGA, Terabox, sosial via Cobalt, cloud, short-link resolver) + riwayat unduhan + AI + kata sandi + QR + forensik + berbagi file WiFi.\n\nYang belum di-port: pemutar media / musik (slice 4, ditunda atas arahan Ruslim).") { Halign = Align.Start, Wrap = true }, false, false, 0);
         toolsScroll.Add(toolsOuter);
         toolsPaned.Pack2(toolsScroll, true, true);
         toolsPaned.Position = 220;
