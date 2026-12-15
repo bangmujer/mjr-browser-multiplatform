@@ -40,7 +40,10 @@ cp -r "$PUBLISH_DIR/"* "$PKG/usr/lib/mjrbrowser/"
 chmod 755 "$PKG/usr/lib/mjrbrowser/MJRBrowser"
 ln -sf /usr/lib/mjrbrowser/MJRBrowser "$PKG/usr/bin/mjrbrowser"
 cp "$SCRIPT_DIR/mjr-browser.desktop" "$PKG/usr/share/applications/mjr-browser.desktop"
-cp "$SCRIPT_DIR/mjr-browser.png" "$PKG/usr/share/icons/hicolor/512x512/apps/mjr-browser.png"
+for sz in 16 24 32 48 64 128 256 512; do
+  mkdir -p "$PKG/usr/share/icons/hicolor/${sz}x${sz}/apps"
+  cp "$SCRIPT_DIR/icons/${sz}x${sz}/mjr-browser.png" "$PKG/usr/share/icons/hicolor/${sz}x${sz}/apps/mjr-browser.png"
+done
 
 cat > "$PKG/DEBIAN/control" <<EOF
 Package: mjr-browser
