@@ -56,8 +56,8 @@ jobs:
           $proc = Start-Process $exe.FullName -PassThru -RedirectStandardError (Join-Path $shotDir "stderr.txt") -RedirectStandardOutput (Join-Path $shotDir "stdout.txt")
           Start-Sleep -Seconds 15
           if ($proc.HasExited) {
-            Write-Host "::error::App Windows keluar saat launch, exit $($proc.ExitCode)"
-            Get-WinEvent -LogName Application -MaxEvents 20 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match "Mjr|CefSharp|\.NET" } | Format-List TimeCreated, Id, Message
+            Write-Host "::error::App Windows keluar saat launch, exit $($proc.ExitCode), exe $($exe.FullName)"
+            Get-WinEvent -LogName Application -MaxEvents 100 -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match "Application Error|\.NET Runtime|Windows Error" } | Format-List TimeCreated, ProviderName, Id, Message
             Get-ChildItem $shotDir
             exit 1
           }
