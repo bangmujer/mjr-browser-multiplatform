@@ -136,18 +136,29 @@ public static class BrowserScripts
     /// Placeholder __BRIDGE_NONCE__ diganti nonce hex per tab.</summary>
     public const string BridgeWrapPreludeJs = """
         (function () {
-          try {
-            var n = "__BRIDGE_NONCE__";
-            ["MjrLog", "MjrMedia", "MjrShare", "MjrDevTools", "MjrMeterOCR"].forEach(function (name) {
-              var orig = window[name];
-              if (!orig || typeof orig.postMessage !== "function" || orig.__mjrWrapped) return;
-              var wrapped = {
-                postMessage: function (m) { try { orig.postMessage(n + "\n" + m); } catch (e) {} }
-              };
-              wrapped.__mjrWrapped = true;
-              try { window[name] = wrapped; } catch (e) {}
-            });
-          } catch (e) {}
+          // v0.8.20 (QA v0.8.19): CefSharp async binding — objek
+          // Register tidak muncul di window sebelum BindObjectAsync,
+          // jadi prelude lama melewati wrap dan semua channel mati.
+          // Bind dulu (async), lalu wrap nonce; skrip berikutnya
+          // memakai window[name] yang sudah ter-wrap saat klik.
+          var n = "__BRIDGE_NONCE__";
+          function wrap(name, orig) {
+            if (!orig || typeof orig.postMessage !== "function" || orig.__mjrWrapped) return;
+            var wrapped = {
+              postMessage: function (m) { try { orig.postMessage(n + "\n" + m); } catch (e) {} }
+            };
+            wrapped.__mjrWrapped = true;
+            try { window[name] = wrapped; } catch (e) {}
+          }
+          ["MjrLog", "MjrMedia", "MjrShare", "MjrDevTools", "MjrMeterOCR"].forEach(function (name) {
+            try {
+              if (window.CefSharp && CefSharp.BindObjectAsync) {
+                CefSharp.BindObjectAsync(name).then(function () { wrap(name, window[name]); });
+              } else {
+                wrap(name, window[name]);
+              }
+            } catch (e) {}
+          });
         })();
         """;
 }
