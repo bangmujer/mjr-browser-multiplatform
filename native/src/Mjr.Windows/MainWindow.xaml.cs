@@ -1383,6 +1383,14 @@ public partial class MainWindow : Window
         {
             // Media tab latar tidak boleh menguasai tombol "Unduh video".
             if (_activeTab != tab) return;
+            if (json.Contains("\"panel\""))
+            {
+                // Panel melayang ala IDM di halaman (v0.8.18):
+                // alur sama tombol Unduh video toolbar.
+                _lastMediaJson = "";
+                DownloadVideo_Click(this, new RoutedEventArgs());
+                return;
+            }
             _lastMediaJson = json;
             StatusText.Text = "Media ditemukan: " + json;
         });
@@ -1657,15 +1665,25 @@ public partial class MainWindow : Window
             }
             else
             {
-                content.Children.Add(new TextBlock
+                // Fallback favicon: inisial huruf berwarna (v0.8.18),
+                // tidak pernah kotak kosong.
+                var initial = tab.IsIncognito ? "P"
+                    : (tab.Title.Length > 0 ? tab.Title[..1].ToUpperInvariant() : "M");
+                var chip = new Border
                 {
-                    Text = tab.IsIncognito ? "\uE727" : "\uE774",
-                    FontFamily = (System.Windows.Media.FontFamily)FindResource("MjrIconFont"),
-                    FontSize = 12,
+                    Width = 16, Height = 16, CornerRadius = new CornerRadius(4),
                     Margin = new Thickness(0, 0, 6, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = (System.Windows.Media.Brush)FindResource("MjrMuted"),
-                });
+                    Background = new System.Windows.Media.SolidColorBrush(
+                        System.Windows.Media.Color.FromRgb(15, 118, 110)),
+                    Child = new TextBlock
+                    {
+                        Text = initial, FontSize = 10, FontWeight = FontWeights.Bold,
+                        Foreground = System.Windows.Media.Brushes.White,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                };
+                content.Children.Add(chip);
             }
             if (tab.IsMuted)
             {
@@ -1694,7 +1712,7 @@ public partial class MainWindow : Window
             var t = tab;
             var close = new Button
             {
-                Content = "\uE711",
+                Content = "×",
                 FontFamily = (System.Windows.Media.FontFamily)FindResource("MjrIconFont"),
                 FontSize = 10,
                 Width = 22,

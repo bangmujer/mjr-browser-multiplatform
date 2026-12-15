@@ -24,7 +24,7 @@
       <SolidColorBrush x:Key="MjrTabInactive" Color="#E9E9EE" />
 
       <!-- Font ikon vektor Windows (pengganti emoji/tofu). -->
-      <FontFamily x:Key="MjrIconFont">Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol, Segoe UI</FontFamily>
+      <FontFamily x:Key="MjrIconFont">Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol, Noto Sans Symbols 2, DejaVu Sans, Segoe UI</FontFamily>
 
       <!-- Tombol umum: pil membulat, hover tint aksen. -->
       <Style TargetType="Button">
