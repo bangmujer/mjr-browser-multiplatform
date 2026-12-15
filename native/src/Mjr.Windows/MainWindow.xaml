@@ -396,7 +396,10 @@
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <StackPanel Grid.Row="0" Orientation="Horizontal">
+        <StackPanel Grid.Row="0">
+          <TextBlock Text="AI" Style="{StaticResource MjrPageTitle}" />
+          <TextBlock Text="Asisten AI terintegrasi" Style="{StaticResource MjrPageSub}" />
+          <StackPanel Orientation="Horizontal">
           <ComboBox x:Name="AiSessionBox" MinWidth="260" SelectionChanged="AiSessionBox_SelectionChanged" />
           <Button Content="&#xE710;" Style="{StaticResource MjrIconButton}" Click="AiNewSession_Click" ToolTip="Sesi baru" Margin="8,0,0,0" />
           <Button Content="&#xE74D;" Style="{StaticResource MjrIconButton}" Click="AiDeleteSession_Click" ToolTip="Hapus sesi ini" Margin="4,0,0,0" />
@@ -411,6 +414,7 @@
                   ToolTip="Pindah sesi aktif ke proyek" />
           <Button Content="Buat gambar" Click="AiImage_Click" Margin="8,0,0,0"
                   ToolTip="Buat gambar dengan AI" />
+          </StackPanel>
         </StackPanel>
         <ScrollViewer Grid.Row="1" Margin="0,12,0,0" VerticalScrollBarVisibility="Auto">
           <StackPanel x:Name="AiMessages" />
