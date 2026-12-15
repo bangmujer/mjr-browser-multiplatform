@@ -26,6 +26,26 @@
       <!-- Font ikon vektor Windows (pengganti emoji/tofu). -->
       <FontFamily x:Key="MjrIconFont">Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol, Noto Sans Symbols 2, DejaVu Sans, Segoe UI</FontFamily>
 
+      <!-- Serasi tab browser H1: judul halaman + kartu kaca. -->
+      <Style x:Key="MjrPageTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="26" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrForeground}" />
+        <Setter Property="Margin" Value="0,0,0,4" />
+      </Style>
+      <Style x:Key="MjrPageSub" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{DynamicResource MjrMuted}" />
+        <Setter Property="Margin" Value="0,0,0,18" />
+      </Style>
+      <Style x:Key="MjrGlassCard" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource MjrCard}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MjrBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="Padding" Value="18" />
+      </Style>
+
       <!-- Tombol umum: pil membulat, hover tint aksen. -->
       <Style TargetType="Button">
         <Setter Property="Background" Value="{DynamicResource MjrCard}" />
