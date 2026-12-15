@@ -399,6 +399,7 @@ public sealed class MainWindow : Window
         var findCloseBtn = new Button("✕") { TooltipText = "Tutup (Esc)" };
         findCloseBtn.Clicked += (_, _) => HideFindBar();
         _findBar.PackStart(findCloseBtn, false, false, 0);
+        _findBar.NoShowAll = true; // ShowAll jendela tidak memunculkan find bar
         _findBar.Hide();
         vbox.PackStart(_findBar, false, false, 0);
 
@@ -1724,6 +1725,7 @@ public sealed class MainWindow : Window
 
     private void ShowFindBar()
     {
+        _findBar.NoShowAll = false;
         _findBar.Show();
         _findEntry.GrabFocus();
         _findEntry.SelectRegion(0, -1);
