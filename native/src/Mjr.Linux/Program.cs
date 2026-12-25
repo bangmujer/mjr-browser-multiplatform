@@ -985,7 +985,7 @@ public sealed class MainWindow : Window
         BrowserTab? active = null;
         foreach (var r in session.Tabs)
         {
-            var tab = NewTab(r.Url, groupId: r.GroupId);
+            var tab = NewTab(string.IsNullOrWhiteSpace(r.Url) || r.Url == "about:blank" ? null : r.Url, groupId: r.GroupId);
             tab.Title = r.Title;
             _tabLastUsedAt[tab.Id] = r.LastUsedAtUnixMs;
             if (r.Id == session.ActiveTabId) active = tab;
