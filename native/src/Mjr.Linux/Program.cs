@@ -405,6 +405,10 @@ public sealed class MainWindow : Window
 
         // Strip tab browser (paritas v1.1.20) — di atas notebook.
         var tabStripRow = new Box(Orientation.Horizontal, 4) { Margin = 8 };
+        tabStripRow.StyleContext.AddClass("mjr-tab-strip");
+        var tabCss = new CssProvider();
+        tabCss.LoadFromData(".mjr-tab-strip button { padding: 2px 6px; min-width: 0; }");
+        StyleContext.AddProviderForScreen(Gdk.Screen.Default, tabCss, 800);
         _browserTabStrip = new Box(Orientation.Horizontal, 4);
         tabStripRow.PackStart(_browserTabStrip, true, true, 0);
         var newTabBtn = new Button("+") { TooltipText = "Tab baru (Ctrl+T)", WidthRequest = 36 };
