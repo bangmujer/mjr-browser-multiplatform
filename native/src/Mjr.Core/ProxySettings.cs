@@ -10,6 +10,16 @@ public enum ProxyType { Http, Socks5 }
 /// DNS sistem, tidak bisa di-override per aplikasi (batas jujur,
 /// sama seperti catatan di UI iOS).
 /// </summary>
+/// Profil proxy tersimpan (port iOS v1.3.51 daftar proxy + ganti cepat).
+public sealed class ProxyProfile
+{
+    public string Name { get; set; } = "";
+    public string Host { get; set; } = "";
+    public int Port { get; set; } = 8080;
+    public ProxyType Type { get; set; } = ProxyType.Http;
+    public override string ToString() => Name + " — " + Host + ":" + Port;
+}
+
 public sealed class ProxySettings
 {
     public bool Enabled { get; set; }

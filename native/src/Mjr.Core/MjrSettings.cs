@@ -69,6 +69,8 @@ public sealed class MjrSettings
     public List<WebAppEntry> WebApps { get; set; } = new();
     public List<string> Profiles { get; set; } = new() { "Pribadi", "Kerja" };
     public bool HideIpEnabled { get; set; }
+    /// Daftar profil proxy tersimpan (port iOS v1.3.51).
+    public List<ProxyProfile> ProxyProfiles { get; set; } = new();
     /// <summary>Wallpaper halaman awal ala Safari (v0.8.16): none/aurora/sunset/ocean/graphite.</summary>
     public string StartPageWallpaper { get; set; } = "aurora";
 
