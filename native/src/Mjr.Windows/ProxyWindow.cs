@@ -16,7 +16,7 @@ public sealed class ProxyWindow : Window
     {
         Title = "Proxy & DNS";
         Width = 480;
-        Height = 520;
+        Height = 720;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var proxy = MjrSettings.Load().Proxy.Clone();
         var root = new StackPanel { Margin = new Thickness(20) };
@@ -52,6 +52,25 @@ public sealed class ProxyWindow : Window
             Foreground = System.Windows.Media.Brushes.Gray,
             Margin = new Thickness(0, 8, 0, 0),
         });
+        root.Children.Add(new TextBlock { Text = "Profil tersimpan (ganti cepat)", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 16, 0, 4) });
+        var profileList = new ListBox { Height = 110 };
+        void RefreshProfiles()
+        {
+            profileList.Items.Clear();
+            foreach (var p in MjrSettings.Load().ProxyProfiles) profileList.Items.Add(p);
+        }
+        RefreshProfiles();
+        root.Children.Add(profileList);
+        var profileBtns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        var saveProfileBtn = new Button { Content = "Simpan proxy saat ini ke daftar", Padding = new Thickness(10, 4, 10, 4) };
+        var applyProfileBtn = new Button { Content = "Pakai profil", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 0, 0) };
+        var directBtn = new Button { Content = "Langsung (tanpa proxy)", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 0, 0) };
+        var deleteProfileBtn = new Button { Content = "Hapus profil", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 0, 0) };
+        profileBtns.Children.Add(saveProfileBtn);
+        profileBtns.Children.Add(applyProfileBtn);
+        profileBtns.Children.Add(directBtn);
+        profileBtns.Children.Add(deleteProfileBtn);
+        root.Children.Add(profileBtns);
         var status = new TextBlock { Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.Wrap };
         root.Children.Add(status);
         var saveBtn = new Button { Content = "Simpan", Padding = new Thickness(16, 4, 16, 4), Margin = new Thickness(0, 12, 0, 0) };
@@ -74,6 +93,40 @@ public sealed class ProxyWindow : Window
                 : "Tersimpan. Proxy " + s.Proxy.ProxyServerArg + " berlaku setelah restart aplikasi.";
         };
         root.Children.Add(saveBtn);
+        saveProfileBtn.Click += (_, _) =>
+        {
+            if (!int.TryParse(portBox.Text.Trim(), out var port) || port <= 0 || port > 65535 || hostBox.Text.Trim().Length == 0)
+            { status.Text = "Isi host + port valid dulu untuk disimpan ke daftar."; return; }
+            var s = MjrSettings.Load();
+            var host = hostBox.Text.Trim();
+            s.ProxyProfiles.RemoveAll(p => p.Host == host && p.Port == port);
+            s.ProxyProfiles.Add(new ProxyProfile { Name = host, Host = host, Port = port, Type = (ProxyType)typeBox.SelectedIndex });
+            s.Save(); RefreshProfiles();
+            status.Text = "Profil " + host + ":" + port + " tersimpan di daftar.";
+        };
+        applyProfileBtn.Click += (_, _) =>
+        {
+            if (profileList.SelectedItem is not ProxyProfile p) { status.Text = "Pilih profil dulu."; return; }
+            var s = MjrSettings.Load();
+            s.Proxy.Enabled = true; s.Proxy.Host = p.Host; s.Proxy.Port = p.Port; s.Proxy.Type = p.Type;
+            s.Save();
+            enableCheck.IsChecked = true; hostBox.Text = p.Host; portBox.Text = p.Port.ToString(); typeBox.SelectedIndex = (int)p.Type;
+            status.Text = "Profil " + p.Name + " aktif — berlaku setelah restart aplikasi.";
+        };
+        directBtn.Click += (_, _) =>
+        {
+            var s = MjrSettings.Load(); s.Proxy.Enabled = false; s.Save();
+            enableCheck.IsChecked = false;
+            status.Text = "Langsung tanpa proxy — berlaku setelah restart aplikasi.";
+        };
+        deleteProfileBtn.Click += (_, _) =>
+        {
+            if (profileList.SelectedItem is not ProxyProfile p) { status.Text = "Pilih profil dulu."; return; }
+            var s = MjrSettings.Load();
+            s.ProxyProfiles.RemoveAll(x => x.Host == p.Host && x.Port == p.Port);
+            s.Save(); RefreshProfiles();
+            status.Text = "Profil " + p.Name + " dihapus.";
+        };
         Content = new ScrollViewer { Content = root };
     }
 }

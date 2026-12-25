@@ -377,6 +377,7 @@ public partial class MainWindow : Window
         menu.Items.Add(BuildSafariMenu());
         menu.Items.Add(MenuEntry("Laporan privasi", ShowPrivacyReport));
         menu.Items.Add(MenuEntry("Cookie situs ini", ShowCookiesDialog));
+        menu.Items.Add(MenuEntry("Hapus data situs ini", DeleteCurrentSiteData));
         menu.Items.Add(MenuEntry("Hapus data…", ShowClearDataDialog));
         menu.Items.Add(MenuEntry("DevTools\tF12", ToggleDevTools));
         menu.Items.Add(new Separator());
@@ -1153,6 +1154,36 @@ public partial class MainWindow : Window
         }
         win.Content = new ScrollViewer { Content = panel };
         win.ShowDialog();
+    }
+
+    /// Hapus data situs yang sedang dibuka (port iOS v1.3.50):
+    /// cookie domain itu + local/session storage + IndexedDB +
+    /// Cache Storage + service worker + OPFS origin itu, lalu reload.
+    private async void DeleteCurrentSiteData()
+    {
+        var url = _activeTab?.Browser.Address ?? "";
+        var host = SiteSettingsStore.HostOf(url);
+        if (host == null || _activeTab == null)
+        { StatusText.Text = "Buka dulu halaman web untuk menghapus data situsnya."; return; }
+        var confirm = MessageBox.Show(
+            "Hapus semua data " + host + "? Cookie, storage, IndexedDB, cache, service worker, dan OPFS situs ini dihapus. Kamu keluar dari akun di situs itu.",
+            "Hapus data situs ini", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes) return;
+        try
+        {
+            var cookies = await Cef.GetGlobalCookieManager().VisitUrlCookiesAsync(url, true);
+            foreach (var c in cookies)
+                await Cef.GetGlobalCookieManager().DeleteCookiesAsync(url, c.Name);
+        }
+        catch { }
+        var js = "(async()=>{try{localStorage.clear()}catch(e){}try{sessionStorage.clear()}catch(e){}"
+            + "try{for(const k of await caches.keys())await caches.delete(k)}catch(e){}"
+            + "try{const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}catch(e){}"
+            + "try{const dbs=await indexedDB.databases();for(const d of dbs)if(d.name)indexedDB.deleteDatabase(d.name)}catch(e){}"
+            + "try{const root=await navigator.storage.getDirectory();for await(const [name] of root.entries())await root.removeEntry(name,{recursive:true})}catch(e){}"
+            + "location.reload()})()";
+        _activeTab.Browser.ExecuteScriptAsync(js);
+        StatusText.Text = "Data " + host + " dihapus.";
     }
 
     /// <summary>Cookie situs ini (port CookiesView iOS): daftar nama
@@ -2823,6 +2854,19 @@ public partial class MainWindow : Window
             var isDir = item is DirectoryInfo;
             var size = item is FileInfo fi ? fi.Length : 0;
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+            if (!isDir && Mjr.Core.PackageIcon.TryExtractPng(item.FullName) is { } iconBytes)
+            {
+                try
+                {
+                    var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                    bmp.BeginInit();
+                    bmp.StreamSource = new System.IO.MemoryStream(iconBytes);
+                    bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                    bmp.EndInit();
+                    row.Children.Add(new System.Windows.Controls.Image { Source = bmp, Width = 28, Height = 28, Margin = new Thickness(0, 0, 8, 0) });
+                }
+                catch { }
+            }
             row.Children.Add(new TextBlock
             {
                 Text = (isDir ? "[Folder] " : "") + item.Name +
