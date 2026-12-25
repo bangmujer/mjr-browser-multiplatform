@@ -2124,6 +2124,8 @@ class BrowserFragment : Fragment() {
         }
         val searchInput = android.widget.EditText(ctx).apply {
             hint = "Cari dengan ${settings.searchEngine}…"
+            isSingleLine = true
+            maxLines = 1
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnEditorActionListener { _, _, _ ->
                 startPageSearch(text.toString())
