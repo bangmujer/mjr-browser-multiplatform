@@ -411,15 +411,15 @@ public sealed class MainWindow : Window
         StyleContext.AddProviderForScreen(Gdk.Screen.Default, tabCss, 800);
         _browserTabStrip = new Box(Orientation.Horizontal, 4);
         tabStripRow.PackStart(_browserTabStrip, true, true, 0);
-        var newTabBtn = new Button("+") { TooltipText = "Tab baru (Ctrl+T)", WidthRequest = 36 };
-        newTabBtn.Clicked += (_, _) => NewTab();
-        tabStripRow.PackStart(newTabBtn, false, false, 0);
-        var incognitoBtn = new Button("◉") { TooltipText = "Tab incognito baru (Ctrl+Shift+N)", WidthRequest = 36 };
-        incognitoBtn.Clicked += (_, _) => NewTab(incognito: true);
-        tabStripRow.PackStart(incognitoBtn, false, false, 0);
         _reopenTabButton = new Button("↩") { TooltipText = "Buka tab yang ditutup (Ctrl+Shift+T)", WidthRequest = 36 };
         _reopenTabButton.Clicked += (_, _) => ReopenClosedTab();
-        tabStripRow.PackStart(_reopenTabButton, false, false, 0);
+        tabStripRow.PackEnd(_reopenTabButton, false, false, 0);
+        var incognitoBtn = new Button("◉") { TooltipText = "Tab incognito baru (Ctrl+Shift+N)", WidthRequest = 36 };
+        incognitoBtn.Clicked += (_, _) => NewTab(incognito: true);
+        tabStripRow.PackEnd(incognitoBtn, false, false, 0);
+        var newTabBtn = new Button("+") { TooltipText = "Tab baru (Ctrl+T)", WidthRequest = 36 };
+        newTabBtn.Clicked += (_, _) => NewTab();
+        tabStripRow.PackEnd(newTabBtn, false, false, 0);
         vbox.PackStart(tabStripRow, false, false, 0);
 
         // 6 tab (sama seperti Flutter: Browser, Unduh, Riwayat, Musik, AI, Tools)
