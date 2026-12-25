@@ -1946,7 +1946,7 @@ public sealed class MainWindow : Window
         var searchEntry = new Entry { PlaceholderText = "Cari dengan " + settings.SearchEngine + "…", Hexpand = true };
         searchEntry.Activated += (_, _) => StartPageSearch(searchEntry.Text);
         searchRow.PackStart(searchEntry, true, true, 0);
-        var engineBox = new ComboBoxText();
+        var engineBox = new ComboBoxText { WidthRequest = 110 };
         foreach (var engine in SearchEngine.All) engineBox.AppendText(engine);
         engineBox.Active = Math.Max(0, Array.IndexOf(SearchEngine.All, settings.SearchEngine));
         engineBox.Changed += (_, _) =>
