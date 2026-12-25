@@ -1532,7 +1532,9 @@ class BrowserFragment : Fragment() {
         val setting = SiteSettingsStore.getForHost(loadSiteSettings(), host)
         val webView = _binding?.webView ?: return
         val defaultUa = android.webkit.WebSettings.getDefaultUserAgent(requireContext())
-        val ua = setting.effectiveUserAgent(defaultUa, DEFAULT_MOBILE_UA, DEFAULT_DESKTOP_UA)
+        // Port iOS v1.3.48: GitHub selalu mobile, kalahkan mode desktop per situs.
+        val ua = if (host == "github.com" || host.endsWith(".github.com")) DEFAULT_MOBILE_UA
+            else setting.effectiveUserAgent(defaultUa, DEFAULT_MOBILE_UA, DEFAULT_DESKTOP_UA)
         webView.settings.userAgentString = ua ?: defaultUa
         webView.settings.loadsImagesAutomatically = setting.imagesEnabled
         webView.settings.javaScriptEnabled = setting.javaScriptEnabled
