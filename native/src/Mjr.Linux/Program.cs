@@ -326,7 +326,8 @@ public sealed class MainWindow : Window
         StartClipboardWatcher(mjrSettings);
 
         // Address bar (Browser)
-        var toolbar = new Box(Orientation.Horizontal, 6) { Margin = 8 };
+        var toolbar = new Box(Orientation.Horizontal, 4) { Margin = 8 };
+        toolbar.StyleContext.AddClass("mjr-tab-strip");
         var backBtn = new Button("←");
         var fwdBtn = new Button("→");
         var reloadBtn = new Button("⟳");
