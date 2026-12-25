@@ -10,7 +10,11 @@
 
 ### Fixed
 
-- Start page Linux tidak overflow kanan: scrollbar horizontal Never + kolom cari WidthChars kecil, dropdown mesin cari tampil utuh.
+- Start page Linux tidak lagi melebar melewati tepi jendela (scroll
+  horizontal dimatikan, lebar natural entry dibatasi): dropdown
+  mesin cari Google + tombol suara tampil utuh. Label toolbar Linux
+  dipendekkan (Unduh/Kata sandi/Baca/Situs) supaya tombol Situs,
+  Cari, dan strip tab tidak keluar layar di lebar 1280.
 
 ## 0.8.49
 
