@@ -110,6 +110,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:hint="Tulis pertanyaan…"
+            android:singleLine="true"
+            android:maxLines="1"
             android:inputType="textMultiLine"
             android:imeOptions="actionSend" />
 
