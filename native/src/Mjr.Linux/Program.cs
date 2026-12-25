@@ -877,7 +877,8 @@ public sealed class MainWindow : Window
         _tabLastUsedAt[tab.Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var t in _browserTabs)
         {
-            if (t == tab) t.View.Show(); else t.View.Hide();
+            // CEF window native menutupi Gtk Overlay: sembunyikan view saat halaman awal.
+            if (t == tab && !tab.IsStartPage) t.View.Show(); else t.View.Hide();
         }
         _addressEntry.Text = tab.IsStartPage ? "" : tab.Url;
         if (tab.IsStartPage)
