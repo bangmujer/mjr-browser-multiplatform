@@ -109,10 +109,10 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:hint="Tulis pertanyaan…"
+            android:hint="Tanya…"
             android:singleLine="true"
             android:maxLines="1"
-            android:inputType="textMultiLine"
+            android:inputType="text"
             android:imeOptions="actionSend" />
 
         <Button
