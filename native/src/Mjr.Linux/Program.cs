@@ -367,7 +367,7 @@ public sealed class MainWindow : Window
         var readerBtn = new Button("📖 Mode baca") { TooltipText = "Tampilkan artikel tanpa iklan" };
         readerBtn.Clicked += (_, _) => ShowReaderMode();
         toolbar.PackStart(readerBtn, false, false, 0);
-        var translateBtn = new Button("Terjemahkan") { TooltipText = "Terjemahkan halaman ini" };
+        var translateBtn = new Button("Terjemah") { TooltipText = "Terjemahkan halaman ini" };
         translateBtn.Clicked += (_, _) => TranslatePage();
         toolbar.PackStart(translateBtn, false, false, 0);
         var siteBtn = new Button("⚙ Situs ini") { TooltipText = "Pengaturan untuk situs ini (UA, gambar, JS)" };
