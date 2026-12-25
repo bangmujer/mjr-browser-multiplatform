@@ -61,7 +61,7 @@ public sealed class ProxyWindow : Window
         }
         RefreshProfiles();
         root.Children.Add(profileList);
-        var profileBtns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        var profileBtns = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         var saveProfileBtn = new Button { Content = "Simpan proxy saat ini ke daftar", Padding = new Thickness(10, 4, 10, 4) };
         var applyProfileBtn = new Button { Content = "Pakai profil", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 0, 0) };
         var directBtn = new Button { Content = "Langsung (tanpa proxy)", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 0, 0) };
