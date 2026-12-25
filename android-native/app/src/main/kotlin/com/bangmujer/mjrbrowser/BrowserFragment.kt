@@ -2209,7 +2209,7 @@ class BrowserFragment : Fragment() {
         val visible = if (showAllFavorites) marks else marks.take(8)
         val grid = android.widget.GridLayout(ctx).apply {
             columnCount = 4
-            rowCount = (visible.size + 2) / 4
+            rowCount = maxOf(1, (visible.size + 4) / 4)
         }
         for (mark in visible) {
             val host = StartPageData.hostOf(mark.url) ?: ""
