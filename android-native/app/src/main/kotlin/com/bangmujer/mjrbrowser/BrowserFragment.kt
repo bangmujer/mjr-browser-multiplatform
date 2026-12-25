@@ -2123,7 +2123,7 @@ class BrowserFragment : Fragment() {
             setPadding(0, 0, 0, 16)
         }
         val searchInput = android.widget.EditText(ctx).apply {
-            hint = "Cari dengan ${settings.searchEngine}…"
+            hint = "Cari…"
             isSingleLine = true
             maxLines = 1
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -2140,7 +2140,7 @@ class BrowserFragment : Fragment() {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, pos: Int, id: Long) {
                     val s = MjrSettings(ctx)
                     s.searchEngine = SearchEngine.ALL[pos]
-                    searchInput.hint = "Cari dengan ${s.searchEngine}…"
+                    searchInput.hint = "Cari…"
                 }
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             }
