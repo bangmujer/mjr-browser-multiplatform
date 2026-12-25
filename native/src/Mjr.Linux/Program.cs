@@ -332,7 +332,7 @@ public sealed class MainWindow : Window
         var reloadBtn = new Button("⟳");
         var homeBtn = new Button("⌂") { TooltipText = "Halaman awal" };
         homeBtn.Clicked += (_, _) => { if (_activeBrowserTab != null) ShowStartPage(_activeBrowserTab); };
-        _addressEntry = new Entry { Hexpand = true, WidthChars = 12 };
+        _addressEntry = new Entry { Hexpand = true };
         var goBtn = new Button("Buka");
         var bookmarkBtn = new Button("☆") { TooltipText = "Simpan halaman ini ke favorit" };
         bookmarkBtn.Clicked += (_, _) => AddBookmark();
@@ -340,8 +340,8 @@ public sealed class MainWindow : Window
         readingBtn.Clicked += (_, _) => ShowReadingListDialog();
         var printBtn = new Button("🖨") { TooltipText = "Cetak halaman ini (Ctrl+P)" };
         printBtn.Clicked += (_, _) => PrintPage();
-        var dlBtn = new Button("Unduh");
-        var autofillBtn = new Button("🔑 Kata sandi");
+        var dlBtn = new Button("Unduh video");
+        var autofillBtn = new Button("🔑 Isi kata sandi");
         autofillBtn.Clicked += (_, _) => Autofill();
         var forensicBtn = new Button("🔍 Forensik");
         forensicBtn.Clicked += (_, _) => ShowForensics();
@@ -364,13 +364,13 @@ public sealed class MainWindow : Window
         toolbar.PackStart(autofillBtn, false, false, 0);
         toolbar.PackStart(forensicBtn, false, false, 0);
         // v0.6.0: mode baca, terjemah, pengaturan situs, cari di halaman.
-        var readerBtn = new Button("📖 Baca") { TooltipText = "Tampilkan artikel tanpa iklan" };
+        var readerBtn = new Button("📖 Mode baca") { TooltipText = "Tampilkan artikel tanpa iklan" };
         readerBtn.Clicked += (_, _) => ShowReaderMode();
         toolbar.PackStart(readerBtn, false, false, 0);
         var translateBtn = new Button("Terjemah") { TooltipText = "Terjemahkan halaman ini" };
         translateBtn.Clicked += (_, _) => TranslatePage();
         toolbar.PackStart(translateBtn, false, false, 0);
-        var siteBtn = new Button("⚙ Situs") { TooltipText = "Pengaturan untuk situs ini (UA, gambar, JS)" };
+        var siteBtn = new Button("⚙ Situs ini") { TooltipText = "Pengaturan untuk situs ini (UA, gambar, JS)" };
         siteBtn.Clicked += (_, _) => ShowSiteSettings();
         toolbar.PackStart(siteBtn, false, false, 0);
         var findBtn = new Button("🔎 Cari") { TooltipText = "Cari di halaman (Ctrl+F)" };
@@ -426,7 +426,7 @@ public sealed class MainWindow : Window
         _browserOverlay = new Overlay();
         _browserOverlay.Add(_browserHost);
         _startPageContent = new Box(Orientation.Vertical, 8) { Margin = 16 };
-        _startPageScroll = new ScrolledWindow { Hexpand = true, Vexpand = true, HscrollbarPolicy = PolicyType.Never, VscrollbarPolicy = PolicyType.Automatic };
+        _startPageScroll = new ScrolledWindow { Hexpand = true, Vexpand = true, HscrollbarPolicy = PolicyType.Never };
         _startPageScroll.Add(_startPageContent);
         _startPageScroll.Hide();
         _browserOverlay.AddOverlay(_startPageScroll);
@@ -1943,7 +1943,7 @@ public sealed class MainWindow : Window
         var reading = ReadingListStore.Load();
 
         var searchRow = new Box(Orientation.Horizontal, 8) { Margin = 8 };
-        var searchEntry = new Entry { PlaceholderText = "Cari dengan " + settings.SearchEngine + "…", Hexpand = true, WidthChars = 20 };
+        var searchEntry = new Entry { PlaceholderText = "Cari dengan " + settings.SearchEngine + "…", Hexpand = true, WidthChars = 10 };
         searchEntry.Activated += (_, _) => StartPageSearch(searchEntry.Text);
         searchRow.PackStart(searchEntry, true, true, 0);
         var engineBox = new ComboBoxText { WidthRequest = 110 };
