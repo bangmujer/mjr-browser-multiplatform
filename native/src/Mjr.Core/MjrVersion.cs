@@ -6,5 +6,5 @@ namespace Mjr.Core;
 /// </summary>
 public static class MjrVersion
 {
-    public const string Current = "0.8.53";
+    public const string Current = "0.8.54";
 }
