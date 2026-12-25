@@ -12,7 +12,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 1
-        versionName = "0.8.50"
+        versionName = "0.8.51"
     }
 
     buildTypes {
