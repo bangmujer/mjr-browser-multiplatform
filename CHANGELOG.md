@@ -6,6 +6,12 @@
 
 - **Port ekstensi browser + native host (belum terbukti jalan)**: ekstensi pendamping ala Mister Download Manager (anefzaoui/misterdownloadmanager, GPLv3, atribusi di `extension/NOTICE.md`) di-rebrand ke folder root `extension/` (host `com.mjrbrowser.host`, kunci upstream dibuang, versi 0.1.0, varian Chrome/Firefox/Safari) + host C# baru `Mjr.NativeHost` (`native/src/Mjr.NativeHost/`, protokol native messaging u32 LE + JSON, jawaban aman default, START_WAIT 20 detik) yang menulis job unduhan ke folder antrean; intake Windows (`ExtensionIntake` + `ExtensionJobWatcher` + jendela Tools "Ekstensi Browser") memasukkan job ke DownloadManager yang sudah ada. Cookie login diteruskan lewat file job dan file job bercookie dihapus watcher sesudah diproses (keputusan user 2026-12-13). Belum ada bukti compile/publish host di CI, belum ada store listing (pengajuan Chrome Web Store/AMO langkah akun user), belum ada uji perangkat — jangan klaim unduhan dari Chrome/Firefox masuk antrean MJR sebelum uji perangkat membuktikannya. Utang v1: perintah menu, daftar link, dan pemilih kualitas video HLS/DASH ditolak host dengan jawaban unsupported. VERSION tidak di-bump (tetap 0.8.6).
 
+## 0.8.50
+
+### Fixed
+
+- Start page Linux tidak overflow kanan: scrollbar horizontal Never + kolom cari WidthChars kecil, dropdown mesin cari tampil utuh.
+
 ## 0.8.49
 
 ### Fixed
