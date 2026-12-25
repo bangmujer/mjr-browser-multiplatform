@@ -2162,7 +2162,8 @@ class BrowserFragment : Fragment() {
         } catch (_: Exception) {
             StartPageSections.ORDER.map { StartPageSectionConfig(it, true) }
         }
-        for (section in sections) {
+        val effectiveSections = sections.ifEmpty { StartPageSections.ORDER.map { StartPageSectionConfig(it, true) } }
+        for (section in effectiveSections) {
             if (!section.visible) continue
             when (section.id) {
                 "favorites" -> buildFavoritesSection(content, settings)
