@@ -812,7 +812,7 @@ public sealed class MainWindow : Window
         view.AddressChanged += addr => Application.Invoke((_, _) =>
         {
             tab.Url = addr;
-            tab.Title = TitleForUrl(addr);
+            tab.Title = addr == "about:blank" ? "Tab baru" : TitleForUrl(addr);
             // Navigasi baru membersihkan error muat sebelumnya (seperti iOS clearLoadError).
             tab.PendingLoadError = null;
             if (_activeBrowserTab != tab) return;
