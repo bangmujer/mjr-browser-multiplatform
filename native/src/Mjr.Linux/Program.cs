@@ -816,11 +816,12 @@ public sealed class MainWindow : Window
             // Navigasi baru membersihkan error muat sebelumnya (seperti iOS clearLoadError).
             tab.PendingLoadError = null;
             if (_activeBrowserTab != tab) return;
-            _addressEntry.Text = addr;
-            if (addr.Length > 0 && tab.IsStartPage)
+            _addressEntry.Text = tab.IsStartPage ? "" : addr;
+            if (addr.Length > 0 && addr != "about:blank" && tab.IsStartPage)
             {
                 tab.IsStartPage = false;
                 _startPageScroll.Hide();
+                tab.View.Show();
             }
             ApplySiteSettings(tab);
             RefreshBrowserTabStrip();
