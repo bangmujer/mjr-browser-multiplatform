@@ -324,9 +324,9 @@ public partial class MainWindow
                 };
                 if (client.Token.Length == 0)
                 {
-                    var (deviceId, pairedToken) = await client.PairAsync(
+                    var (pairedDeviceId, pairedToken) = await client.PairAsync(
                         Environment.MachineName);
-                    s.SyncDeviceId = deviceId;
+                    s.SyncDeviceId = pairedDeviceId;
                     client.Token = pairedToken;
                 }
                 await SyncCollections.RunAsync(client);

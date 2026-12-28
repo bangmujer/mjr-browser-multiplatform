@@ -1,22 +1,22 @@
 # iOS browser parity — draft candidate
 
-Base: multiplatform c4cb7c3; iOS b033d48. No integrated music or video player changes.
+Base: multiplatform c4cb7c3; iOS b033d48. Integrated music/video players are excluded.
 
 | Feature | Windows | Android | Linux |
 |---|---|---|---|
 | Proxy profiles / quick switch | CEF restart required | WebView override | CEF restart required |
 | AI welcome, projects, image generation | Available | Available | Added |
-| Site-specific data clearing | CDP active context | WebStorageCompat active profile | CDP active context |
+| Site-specific data deletion | CDP active context | WebStorageCompat active profile | CDP active context |
 | Encrypted MJR Sync | Version-aware bookmarks, reading list, history, theme | Same | Same |
 | Separate private profile | Existing | WebView MULTI_PROFILE | Existing |
 | Web-page PiP | Existing | Native Activity | CDP Chromium |
 | APK/IPA icon | Existing | Added | Added |
-| Advanced File Manager | Rename, folder favorites, safer editor/moves/trash | Favorites, create/rename/move, recoverable trash, image/text preview and ZIP | Same plus import and largest-file list |
+| Advanced File Manager | File rename/duplicate/ZIP extraction, folder favorites; existing read-only file viewers | Favorites, create/rename/move/duplicate, recoverable trash, preview/editor, import, search, largest, hex, read-only SQLite, ZIP | Same with read-only plist; GTK UI |
 
-## Verification and limits
-
-- Candidate only. CI compile and unit tests must pass, then manual testing on each platform. No release/version bump or publish workflow changes.
-- Android WebView profile and site deletion require a supported engine; actual OPFS isolation remains a device test. PiP depends on web page and CEF/WebView runtime.
-- Manual sync requires explicit confirmation, a trusted HTTPS endpoint and passphrase. First sync merges; once a version is known, a newer remote version wins (iOS conflict semantics); otherwise local edits/deletions upload. Unknown server versions retain merge behavior; no background sync/password sync. Theme maps iOS camelCase identifiers to desktop variants. No token clipboard export. Linux secret storage is file-key encryption, not an OS vault. Production Worker interoperability remains to be tested against a temporary trusted account.
-- File operations stay inside selected download root. No new media player. Platform-specific specialized editors, file locations, archive extraction, bulk operations and full iOS File Manager equivalence still require testing/work. Android moves are same-volume. Never overwrite another file silently; restored items receive unique names. Text editor limits UTF-8 size to 1 MiB.
-- AI images call the configured provider (possible fees). Icons are best effort.
+## Limits and verification
+- Candidate; do not release until builds and manual device tests pass. No version bump or release-workflow modifications.
+- Android WebView isolation and site deletion require supported APIs; OPFS, privacy lifetime and CEF/web PiP need device verification.
+- Manual sync: explicit confirmation with trusted HTTPS endpoint/passphrase. First sync merges; later newer remote versions win (iOS conflict semantics); otherwise local edits/deletions upload. Unknown versions use merge. No background/password sync. Theme identifier mapping only; Linux uses GTK theme, not the full iOS palette. No token clipboard export. Linux secret storage is file-key encryption, not an OS vault. Test against non-production data before production use.
+- File ops are scoped to the download root; symlinks are skipped. ZIP entry count and output limits; no traversal or silent overwrites. Android moves require same filesystem. File editing is UTF-8, up to 1 MiB. Specialized editors are read-only, Android binary plist and full iOS DB editing, backups, bulk actions and other system file locations are not yet equivalent. Android recursive search scans up to 15,000 entries. No integrated media playback.
+- AI images use configured provider and may cost money. Package icons are best-effort.
+- CI: compile + targeted unit tests across all three platforms. Runtime UI/device tests still pending.

@@ -35,6 +35,12 @@ class HistoryFragment : Fragment() {
     private var filesDir: File? = null
     private var filesQuery = ""
     private lateinit var fileActions: MyFilesActions
+    private var importTarget: File? = null
+    private val importFilesLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val target = importTarget ?: return@registerForActivityResult
+        if (isAdded && uris.isNotEmpty()) fileActions.importFiles(target, uris)
+        importTarget = null
+    }
     private var filesSort = 0 // 0 terbaru, 1 nama, 2 ukuran
     private val packageIconExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
@@ -59,9 +65,12 @@ class HistoryFragment : Fragment() {
             refresh()
         }
         view.findViewById<Button>(R.id.fileActionsButton).setOnClickListener {
-            fileActions.showFolderTools(filesDir ?: filesRoot) { file ->
+            fileActions.showFolderTools(filesDir ?: filesRoot, { file ->
                 if (file.isDirectory) { filesDir = file; refreshFiles() } else openFile(file)
-            }
+            }, {
+                importTarget = filesDir ?: filesRoot
+                importFilesLauncher.launch(arrayOf("*/*"))
+            })
         }
         view.findViewById<Button>(R.id.browserSyncButton).setOnClickListener {
             SyncSettingsDialog.show(requireActivity())

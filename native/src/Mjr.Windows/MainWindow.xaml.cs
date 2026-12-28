@@ -2941,6 +2941,15 @@ public partial class MainWindow : Window
             }
             var target = item;
             row.Children.Add(MakeJobButton("Ubah nama", () => RenameDownloadFile(target.FullName)));
+            row.Children.Add(MakeJobButton("Duplikat", () => {
+                try { DownloadFileOps.Duplicate(root, target.FullName); RefreshMyFiles(); }
+                catch (Exception ex) { StatusText.Text = ex.Message; }
+            }));
+            if (!isDir && Path.GetExtension(target.FullName).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+                row.Children.Add(MakeJobButton("Ekstrak ZIP", () => {
+                    try { DownloadFileOps.ExtractZip(root, target.FullName); RefreshMyFiles(); }
+                    catch (Exception ex) { StatusText.Text = ex.Message; }
+                }));
             row.Children.Add(MakeJobButton("Pindah…", () => MoveMyFile(target)));
             row.Children.Add(MakeJobButton("Hapus", () => DeleteMyFile(target)));
             MyFilesList.Children.Add(row);

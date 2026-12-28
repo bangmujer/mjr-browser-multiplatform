@@ -113,6 +113,81 @@ public static class DownloadFileOps
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
+    public static string Duplicate(string root, string path)
+    {
+        var source = RequireInside(root, path);
+        EnsureTreeSafe(root, source);
+        var dest = RecentlyDeleted.UniqueSibling(source);
+        RequireInside(root, dest);
+        var temp = Child(root, Path.GetDirectoryName(dest)!, ".mjr-copy-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            if (File.Exists(source)) { File.Copy(source, temp); File.Move(temp, dest); }
+            else
+            {
+                Directory.CreateDirectory(temp);
+                void CopyTree(string from, string to)
+                {
+                    foreach (var child in Directory.EnumerateFileSystemEntries(from))
+                    {
+                        RequireInside(root, child);
+                        var next = Path.Combine(to, Path.GetFileName(child));
+                        if (Directory.Exists(child)) { Directory.CreateDirectory(next); CopyTree(child, next); }
+                        else File.Copy(child, next);
+                    }
+                }
+                CopyTree(source, temp);
+                Directory.Move(temp, dest);
+            }
+            return dest;
+        }
+        finally
+        {
+            if (Directory.Exists(temp)) Directory.Delete(temp, true);
+            else if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+
+    public static string ExtractZip(string root, string path)
+    {
+        path = RequireInside(root, path);
+        var parent = Path.GetDirectoryName(path)!;
+        var name = Path.GetFileNameWithoutExtension(path) + " - extracted";
+        var destination = Child(root, parent, name);
+        if (Directory.Exists(destination) || File.Exists(destination)) destination = RecentlyDeleted.UniqueSibling(destination);
+        var temp = Child(root, parent, ".mjr-extract-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+            if (zip.Entries.Count > 10000) throw new IOException("Arsip memiliki terlalu banyak entri.");
+            long written = 0;
+            var buffer = new byte[65536];
+            foreach (var entry in zip.Entries)
+            {
+                var relative = entry.FullName.Replace('\\', '/');
+                if (string.IsNullOrWhiteSpace(relative) || relative.StartsWith('/') ||
+                    relative.Contains(':') || relative.Split('/').Any(p => p is "." or ".."))
+                    throw new IOException("Arsip berisi path yang tidak aman.");
+                var target = RequireInside(temp, Path.Combine(temp, relative));
+                if (relative.EndsWith('/')) { Directory.CreateDirectory(target); continue; }
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                using var input = entry.Open();
+                using var output = new FileStream(target, FileMode.CreateNew);
+                int count;
+                while ((count = input.Read(buffer, 0, buffer.Length)) != 0)
+                {
+                    written += count;
+                    if (written > 1024L * 1024 * 1024) throw new IOException("Batas ekstraksi 1 GB tercapai.");
+                    output.Write(buffer, 0, count);
+                }
+            }
+            Directory.Move(temp, destination);
+            return destination;
+        }
+        finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+    }
+
     public static IEnumerable<FileInfo> WalkFiles(string root)
     {
         var stack = new Stack<string>();

@@ -36,6 +36,16 @@ try
     try { DownloadFileOps.SaveText(testRoot, file, "original", "bad"); throw new Exception("overwrote changed file"); } catch (IOException) { }
     DownloadFileOps.Rename(testRoot, file, "renamed.txt");
     Check(File.Exists(Path.Combine(testRoot, "renamed.txt")), "rename");
+    var originalPath = Path.Combine(testRoot, "renamed.txt");
+    Check(File.Exists(DownloadFileOps.Duplicate(testRoot, originalPath)), "duplicate");
+    var archive = Path.Combine(testRoot, "unsafe.zip");
+    using (var zip = System.IO.Compression.ZipFile.Open(archive, System.IO.Compression.ZipArchiveMode.Create))
+    {
+        using var stream = zip.CreateEntry("../escape.txt").Open();
+        stream.WriteByte(65);
+    }
+    try { DownloadFileOps.ExtractZip(testRoot, archive); throw new Exception("zip slip allowed"); } catch (IOException) { }
+    Check(!Directory.Exists(Path.Combine(testRoot, "unsafe - extracted")), "failed extraction cleanup");
 }
 finally { Directory.Delete(testRoot, recursive: true); }
 

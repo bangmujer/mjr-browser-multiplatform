@@ -644,6 +644,7 @@ public sealed class MainWindow : Window
         FileAction("Favorit", a => a.Favorites());
         FileAction("Baru Dihapus", a => a.TrashList());
         FileAction("Terbesar", a => a.Largest());
+        FileAction("Cari rekursif", a => a.Search(_myFilesDir));
         histOuter.PackStart(advancedFiles, false, false, 0);
         _myFilesPathLabel = new Label { Halign = Align.Start };
         histOuter.PackStart(_myFilesPathLabel, false, false, 0);

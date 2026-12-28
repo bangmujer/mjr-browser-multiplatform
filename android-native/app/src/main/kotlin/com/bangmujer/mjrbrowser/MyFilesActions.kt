@@ -7,7 +7,6 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
@@ -28,7 +27,7 @@ class MyFilesActions(private val context: Context, root: File, private val chang
         require(path != trash && !path.path.startsWith(trash.path + File.separator)) { "Gunakan menu Baru Dihapus." }
         return path
     }
-    fun visible(file: File) = runCatching { inside(file); file.exists() }.getOrDefault(false)
+    fun visible(file: File) = runCatching { inside(file); file.exists() && !file.name.startsWith(".mjr-copy-") && !file.name.startsWith(".mjr-extract-") }.getOrDefault(false)
     private fun child(dir: File, name: String): File {
         val n = name.trim()
         require(n.isNotEmpty() && n !in listOf(".", "..", ".mjr-trash") && n.none { it == '/' || it == '\\' || it.code < 32 }) { "Nama tidak valid." }
@@ -52,6 +51,23 @@ class MyFilesActions(private val context: Context, root: File, private val chang
         AlertDialog.Builder(context).setTitle("Operasi gagal").setMessage(e.message ?: "Tidak berhasil.").setPositiveButton("OK", null).show()
     }
     private fun attempt(block: () -> Unit) { runCatching { block(); changed() }.onFailure(::notifyError) }
+    private fun attemptAsync(block: () -> Unit) {
+        val activity = context as? android.app.Activity ?: return
+        val progress = AlertDialog.Builder(activity).setTitle("Memproses file")
+            .setMessage("Mohon tunggu sampai selesai.").setCancelable(false).create()
+        progress.show()
+        Thread {
+            val result = runCatching(block)
+            activity.runOnUiThread {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    progress.dismiss()
+                    changed()
+                    result.onFailure(::notifyError)
+                }
+            }
+        }.start()
+    }
+
     private fun ask(title: String, value: String = "", action: (String) -> Unit) {
         val edit = EditText(context).apply { setText(value); setSingleLine() }
         AlertDialog.Builder(context).setTitle(title).setView(edit).setNegativeButton("Batal", null)
@@ -67,9 +83,9 @@ class MyFilesActions(private val context: Context, root: File, private val chang
                 else chooseFolder(folders[idx - if (dir == root) 1 else 2], action)
             }.setNegativeButton("Batal", null).show()
     }
-    fun showFolderTools(dir: File, open: (File) -> Unit) {
+    fun showFolderTools(dir: File, open: (File) -> Unit, requestImport: () -> Unit) {
         AlertDialog.Builder(context).setTitle("File Saya")
-            .setItems(arrayOf("Folder baru", "Favorit", "Baru Dihapus")) { _, i ->
+            .setItems(arrayOf("Folder baru", "Favorit", "Baru Dihapus", "Impor file…", "Cari rekursif", "File terbesar")) { _, i ->
                 when (i) {
                     0 -> ask("Nama folder") { require(child(dir, it).mkdir()) { "Folder sudah ada atau tidak dapat dibuat." } }
                     1 -> {
@@ -79,9 +95,134 @@ class MyFilesActions(private val context: Context, root: File, private val chang
                             .setNegativeButton("Tutup", null).show()
                     }
                     2 -> showTrash()
+                    3 -> requestImport()
+                    4 -> ask("Cari nama file di subfolder") { q -> fileResults(dir, q, false, open) }
+                    5 -> fileResults(dir, "", true, open)
                 }
             }.setNegativeButton("Tutup", null).show()
     }
+    private fun fileResults(dir: File, query: String, largest: Boolean, open: (File) -> Unit) {
+        val activity = context as? android.app.Activity ?: return
+        val progress = AlertDialog.Builder(activity).setTitle("Mencari file").setMessage("Mohon tunggu…").setCancelable(false).show()
+        Thread {
+            val result = runCatching {
+                val start = inside(dir, true)
+        val found = mutableListOf<File>()
+        val pending = java.util.ArrayDeque<File>()
+        pending.add(start)
+        var visited = 0
+        while (pending.isNotEmpty() && visited < 15000) {
+            val folder = pending.removeFirst()
+            for (file in folder.listFiles().orEmpty()) {
+                if (++visited > 15000) break
+                if (!visible(file)) continue
+                if (file.isDirectory) pending.add(file)
+                else if (largest || file.name.contains(query, ignoreCase = true)) found.add(file)
+            }
+        }
+        val result = if (largest) found.sortedByDescending { it.length() }.take(40) else found.take(300)
+                result
+            }
+            activity.runOnUiThread {
+                if (activity.isDestroyed || activity.isFinishing) return@runOnUiThread
+                progress.dismiss()
+                result.onSuccess { files ->
+        val labels = files.map { it.relativeTo(root).path + if (largest) " • " + DownloadEngine.formatBytes(it.length()) else "" }
+        AlertDialog.Builder(context).setTitle(if (largest) "File terbesar (maks. 15.000 entri)" else "Hasil pencarian")
+            .setItems(labels.toTypedArray()) { _, i -> open(files[i]) }
+            .setNegativeButton("Tutup", null).show()
+                }.onFailure(::notifyError)
+            }
+        }.start()
+    }
+
+    fun importFiles(dir: File, uris: List<android.net.Uri>) {
+        attemptAsync {
+            inside(dir, true)
+            for (uri in uris) {
+                val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } ?: "File impor"
+                val dest = unique(dir, name)
+                require(dest.createNewFile()) { "Nama tujuan sudah digunakan." }
+                try {
+                    val input = context.contentResolver.openInputStream(uri) ?: error("File tidak dapat dibaca.")
+                    input.use { stream ->
+                        dest.outputStream().use { out ->
+                            val buffer = ByteArray(65536)
+                            var count = 0L
+                            while (true) {
+                                val n = stream.read(buffer)
+                                if (n < 0) break
+                                count += n
+                                require(count <= 1024L * 1024 * 1024) { "Batas impor 1 GB per file." }
+                                out.write(buffer, 0, n)
+                            }
+                        }
+                    }
+                } catch (e: Exception) { dest.delete(); throw e }
+            }
+        }
+    }
+
+    private fun duplicate(file: File) {
+        val source = inside(file)
+        val dest = unique(source.parentFile!!, source.name)
+        val temp = child(dest.parentFile!!, ".mjr-copy-" + UUID.randomUUID())
+        var count = 0
+        fun copy(src: File, dst: File) {
+            inside(src); inside(dst)
+            require(++count <= 10000) { "Terlalu banyak file." }
+            if (src.isDirectory) {
+                require(dst.mkdir())
+                src.listFiles()?.forEach { copy(it, File(dst, it.name)) } ?: error("Folder tidak dapat dibaca.")
+            } else src.copyTo(dst, overwrite = false)
+        }
+        try {
+            copy(source, temp)
+            require(!dest.exists() && temp.renameTo(dest)) { "Nama tujuan sudah digunakan atau duplikasi gagal." }
+        } finally { if (temp.exists()) temp.deleteRecursively() }
+    }
+
+    private fun extractZip(file: File) {
+        val source = inside(file)
+        val dest = unique(source.parentFile!!, source.nameWithoutExtension + " - extracted")
+        val temp = child(dest.parentFile!!, ".mjr-extract-" + UUID.randomUUID())
+        require(temp.mkdir())
+        try {
+            java.util.zip.ZipInputStream(source.inputStream().buffered()).use { zip ->
+                var count = 0
+                var bytes = 0L
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    require(++count <= 10000) { "Terlalu banyak entri ZIP." }
+                    val name = entry.name.replace('\\', '/')
+                    require(name.isNotBlank() && !name.startsWith("/") && ':' !in name && name.split('/').none { it == "." || it == ".." }) { "Path ZIP tidak aman." }
+                    val target = File(temp, name).canonicalFile
+                    require(target.path.startsWith(temp.path + File.separator)) { "Path ZIP tidak aman." }
+                    if (entry.isDirectory) require(target.isDirectory || target.mkdirs())
+                    else {
+                        val parent = target.parentFile!!
+                        require(parent.isDirectory || parent.mkdirs())
+                        require(target.createNewFile()) { "Entri ZIP duplikat." }
+                        target.outputStream().use { out ->
+                            while (true) {
+                                val n = zip.read(buffer)
+                                if (n < 0) break
+                                bytes += n
+                                require(bytes <= 1024L * 1024 * 1024) { "Batas ekstraksi 1 GB." }
+                                out.write(buffer, 0, n)
+                            }
+                        }
+                    }
+                    zip.closeEntry()
+                }
+            }
+            require(!dest.exists() && temp.renameTo(dest)) { "Nama tujuan sudah ada atau ekstraksi gagal." }
+        } finally { if (temp.exists()) temp.deleteRecursively() }
+    }
+
     fun show(file: File) {
         if (!visible(file)) return
         val actions = mutableListOf<Pair<String, () -> Unit>>()
@@ -97,14 +238,35 @@ class MyFilesActions(private val context: Context, root: File, private val chang
             require(src.renameTo(dest)) { "Pindah gagal; sumber tetap ada." }
             if (favorite(file)) { toggle(file); toggle(dest) }
         } }
+        actions += "Duplikat" to { attemptAsync { duplicate(file) } }
         actions += (if (favorite(file)) "Hapus favorit" else "Tambah favorit") to { attempt { toggle(file) } }
         if (file.isFile) {
             actions += "Preview / editor teks" to { preview(file) }
+            actions += "Hex (64 KiB pertama)" to { attempt {
+                val data = inside(file).inputStream().use { input ->
+                    val buffer = ByteArray(65536)
+                    var n = 0
+                    while (n < buffer.size) {
+                        val r = input.read(buffer, n, buffer.size - n)
+                        if (r < 0) break
+                        n += r
+                    }
+                    buffer.copyOf(n)
+                }
+                val text = data.asList().chunked(16).mapIndexed { index, row ->
+                    "%08x  ".format(index * 16) + row.joinToString(" ") { "%02x".format(it.toInt() and 255) }
+                }.joinToString("\n")
+                AlertDialog.Builder(context).setTitle("Hex — " + file.name)
+                    .setView(ScrollView(context).apply { addView(TextView(context).apply { this.text = text; typeface = android.graphics.Typeface.MONOSPACE; setTextIsSelectable(true) }) })
+                    .setPositiveButton("Tutup", null).show()
+            } }
+            if (file.extension.equals("zip", true)) actions += "Ekstrak ZIP ke folder baru" to { attemptAsync { extractZip(file) } }
+            if (file.extension.lowercase() in setOf("sqlite", "sqlite3", "db", "db3")) actions += "SQLite (hanya baca)" to { sqlitePreview(file) }
             actions += "Info" to {
                 AlertDialog.Builder(context).setTitle(file.name).setMessage("Ukuran: ${file.length()} byte\nPath: ${file.relativeTo(root).path}")
                     .setPositiveButton("OK", null).show()
             }
-            actions += "Kompres ZIP" to { attempt {
+            actions += "Kompres ZIP" to { attemptAsync {
                 val source = inside(file)
                 require(source.length() <= 20L * 1024 * 1024) { "Gunakan aplikasi arsip untuk file lebih dari 20 MB." }
                 val dest = unique(file.parentFile!!, file.nameWithoutExtension + ".zip")
@@ -118,6 +280,44 @@ class MyFilesActions(private val context: Context, root: File, private val chang
             .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
             .setNegativeButton("Tutup", null).show()
     }
+    private fun sqlitePreview(file: File) {
+        val flags = android.database.sqlite.SQLiteDatabase.OPEN_READONLY or android.database.sqlite.SQLiteDatabase.NO_LOCALIZED_COLLATORS
+        runCatching {
+            val path = inside(file).path
+            val tables = mutableListOf<String>()
+            android.database.sqlite.SQLiteDatabase.openDatabase(path, null, flags).use { db ->
+                db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name LIMIT 200", null).use { cursor ->
+                    while (cursor.moveToNext()) tables.add(cursor.getString(0))
+                }
+            }
+            AlertDialog.Builder(context).setTitle("SQLite — hanya baca")
+                .setItems(tables.toTypedArray()) { _, i ->
+                    runCatching {
+                        val name = tables[i]
+                        val safeName = "\"" + name.replace("\"", "\"\"") + "\""
+                        val output = StringBuilder()
+                        android.database.sqlite.SQLiteDatabase.openDatabase(inside(file).path, null, flags).use { db ->
+                            db.rawQuery("SELECT * FROM $safeName LIMIT 100", null).use { cursor ->
+                                output.appendLine(cursor.columnNames.joinToString(" | "))
+                                while (cursor.moveToNext() && output.length < 100000) {
+                                    output.appendLine((0 until cursor.columnCount).joinToString(" | ") { col ->
+                                        when (cursor.getType(col)) {
+                                            android.database.Cursor.FIELD_TYPE_BLOB -> "[BLOB]"
+                                            android.database.Cursor.FIELD_TYPE_NULL -> "NULL"
+                                            else -> cursor.getString(col).take(500)
+                                        }
+                                    })
+                                }
+                            }
+                        }
+                        AlertDialog.Builder(context).setTitle(name + " — maks. 100 baris")
+                            .setView(ScrollView(context).apply { addView(TextView(context).apply { text = output; setTextIsSelectable(true) }) })
+                            .setPositiveButton("Tutup", null).show()
+                    }.onFailure(::notifyError)
+                }.setNegativeButton("Tutup", null).show()
+        }.onFailure(::notifyError)
+    }
+
     private fun preview(file: File) {
         runCatching {
             inside(file)
