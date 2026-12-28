@@ -257,7 +257,7 @@ public partial class MainWindow
         var win = new Window
         {
             Title = I18n.Tr("MJR Sync"),
-            Width = 440, Height = 380, Owner = this,
+            Width = 500, Height = 480, Owner = this,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
         var panel = new StackPanel { Margin = new Thickness(16) };
@@ -270,30 +270,12 @@ public partial class MainWindow
         }
         var endpoint = Field("Endpoint Worker Cloudflare",
             settings.SyncEndpoint.Length > 0 ? settings.SyncEndpoint : MjrSync.DefaultEndpoint);
-        var token = Field("Token perangkat", settings.SyncToken);
-        // Token pairing tampil tersamar + tombol salin (keluhan Ruslim
-        // 2026-12-15: token tersimpan tidak kelihatan di iPhone).
-        var tokenRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-        var tokenMasked = new TextBlock
-        {
-            Text = settings.SyncToken.Length > 12
-                ? settings.SyncToken[..6] + "…" + settings.SyncToken[^4..]
-                : (settings.SyncToken.Length > 0 ? "tersimpan" : "belum pairing — terisi otomatis saat sync pertama"),
-            Foreground = System.Windows.Media.Brushes.Gray,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        tokenRow.Children.Add(tokenMasked);
-        var copyToken = new Button { Content = "Salin token", Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
-        copyToken.Click += (_, _) =>
-        {
-            var t = MjrSettings.Load().SyncToken;
-            if (t.Length > 0) Clipboard.SetText(t);
-        };
-        tokenRow.Children.Add(copyToken);
-        panel.Children.Add(tokenRow);
+        panel.Children.Add(new TextBlock { Text = "Token perangkat baru (opsional)", Margin = new Thickness(0, 8, 0, 2) });
+        var token = new PasswordBox();
+        panel.Children.Add(token);
         panel.Children.Add(new TextBlock
         {
-            Text = "Kolom token kosong = pairing otomatis saat sync pertama. Passphrase pilihanmu sendiri, sama di semua perangkat.",
+            Text = "Sync manual mengirim bookmark, bacaan, riwayat dan tema terenkripsi ke endpoint tepercaya. Token kosong memakai token tersimpan untuk endpoint itu; passphrase harus sama.",
             Foreground = System.Windows.Media.Brushes.Gray,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 6, 0, 0),
@@ -314,19 +296,20 @@ public partial class MainWindow
         panel.Children.Add(status);
         var syncBtn = new Button
         {
-            Content = I18n.Tr("Sync sekarang"),
+            Content = "Setuju & sync sekarang",
             Margin = new Thickness(0, 12, 0, 0),
             Padding = new Thickness(16, 6, 16, 6),
         };
         syncBtn.Click += async (_, _) =>
         {
             var s = MjrSettings.Load();
-            s.SyncEndpoint = endpoint.Text.Trim();
-            s.SyncToken = token.Text.Trim();
-            if (string.IsNullOrEmpty(s.SyncDeviceId))
-                s.SyncDeviceId = Environment.MachineName + "-" + Guid.NewGuid().ToString("N")[..6];
-            s.Save();
-            if (s.SyncEndpoint.Length == 0 || pass.Password.Length < 8)
+            string target;
+            try { target = MjrSync.Client.ValidateEndpoint(endpoint.Text); }
+            catch (Exception ex) { status.Text = ex.Message; return; }
+            var previous = string.IsNullOrEmpty(s.SyncEndpoint) ? MjrSync.DefaultEndpoint : s.SyncEndpoint.TrimEnd('/');
+            var entered = token.Password.Trim();
+            var syncToken = entered.Length > 0 ? entered : target == previous ? SecretStore.Get("mjr_sync_token") ?? s.SyncToken : "";
+            if (pass.Password.Length < 8)
             {
                 status.Text = I18n.Tr("Isi endpoint dan passphrase (min. 8 karakter).");
                 return;
@@ -334,33 +317,30 @@ public partial class MainWindow
             syncBtn.IsEnabled = false;
             try
             {
-                var client = new MjrSync.Client
+                using var client = new MjrSync.Client
                 {
-                    Endpoint = s.SyncEndpoint, Token = s.SyncToken,
+                    Endpoint = target, Token = syncToken,
                     Passphrase = pass.Password,
                 };
-                if (s.SyncToken.Length == 0)
+                if (client.Token.Length == 0)
                 {
                     var (deviceId, pairedToken) = await client.PairAsync(
                         Environment.MachineName);
                     s.SyncDeviceId = deviceId;
-                    s.SyncToken = pairedToken;
-                    s.Save();
-                    tokenMasked.Text = pairedToken.Length > 12
-                        ? pairedToken[..6] + "…" + pairedToken[^4..] : "tersimpan";
+                    client.Token = pairedToken;
                 }
-                foreach (var col in new[] { "bookmarks", "reading-list", "settings" })
-                {
-                    var remote = await client.PullAsync(col);
-                    var baseVersion = remote?.Version ?? 0;
-                    if (!await client.PushAsync(col,
-                            MjrSync.LocalPayload(col), baseVersion))
-                        throw new InvalidOperationException(
-                            I18n.Tr("Konflik sync; coba lagi."));
-                }
+                await SyncCollections.RunAsync(client);
+                var deviceId = s.SyncDeviceId;
+                s = MjrSettings.Load();
+                SecretStore.Set("mjr_sync_token", client.Token);
+                s.SyncEndpoint = target; s.SyncToken = ""; s.SyncDeviceId = deviceId;
+                token.Password = "";
+                pass.Password = "";
                 s.SyncLastUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 s.Save();
                 status.Text = I18n.Tr("Sync selesai.");
+                ThemeManager.Apply(ThemeManager.SystemUsesDarkTheme());
+                PremiumTheme.Reapply();
                 BuildBookmarksBar();
             }
             catch (Exception ex)

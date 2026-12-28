@@ -113,6 +113,7 @@ public static class Program
                 ?? "https://www.google.com";
 
             Application.Init();
+            if (Gtk.Settings.Default is { } gtkSettings && MjrSettings.Load().ThemeVariant != "system") gtkSettings.ApplicationPreferDarkTheme = MjrSettings.Load().ThemeVariant == "premium-dark";
             var win = new MainWindow(startUrl);
             win.ShowAll();
             Application.Run();
@@ -273,6 +274,12 @@ public sealed class MainWindow : Window
     private readonly Box _aiAttachmentRow;
     private readonly Label _aiAttachmentName;
     private AiSettings _aiSettings = new();
+    private Button _aiModelButton = null!;
+    private AiProjectStore _aiProjects = null!;
+    private string? _aiProjectFilter; // null = all, "" = unassigned
+    private bool _aiSessionRefreshing;
+    private List<AiSession> FilteredAiSessions() => _aiSessions.Where(s =>
+        _aiProjectFilter == null || (_aiProjects.ProjectIdFor(s.Id) ?? "") == _aiProjectFilter).ToList();
     private List<AiSession> _aiSessions = new();
     private AiSession? _aiCurrent;
     private AiAttachment? _aiAttachment;
@@ -625,6 +632,19 @@ public sealed class MainWindow : Window
         myFilesShareBtn.Clicked += (_, _) => ShowFileSharing();
         myFilesControls.PackStart(myFilesShareBtn, false, false, 0);
         histOuter.PackStart(myFilesControls, false, false, 0);
+        var advancedFiles = new Box(Orientation.Horizontal, 6);
+        void FileAction(string label, System.Action<LinuxFileActions> action)
+        {
+            var b = new Button(label);
+            b.Clicked += (_, _) => action(MyFileActions());
+            advancedFiles.PackStart(b, false, false, 0);
+        }
+        FileAction("Folder baru", a => a.NewFolder(_myFilesDir));
+        FileAction("Impor…", a => a.Import(_myFilesDir));
+        FileAction("Favorit", a => a.Favorites());
+        FileAction("Baru Dihapus", a => a.TrashList());
+        FileAction("Terbesar", a => a.Largest());
+        histOuter.PackStart(advancedFiles, false, false, 0);
         _myFilesPathLabel = new Label { Halign = Align.Start };
         histOuter.PackStart(_myFilesPathLabel, false, false, 0);
         _myFilesBox = new Box(Orientation.Vertical, 4);
@@ -637,13 +657,20 @@ public sealed class MainWindow : Window
         // Tab AI (slice 5): chat OpenAI-compatible + sesi tersimpan.
         var aiScroll = new ScrolledWindow();
         var aiOuter = new Box(Orientation.Vertical, 8) { Margin = 16 };
+        var aiHeading = new Label { Markup = "<big><b>AI Asisten</b></big>", Halign = Align.Start };
+        aiOuter.PackStart(aiHeading, false, false, 0);
+        _aiModelButton = new Button("Pilih model") { Halign = Align.Start };
+        _aiModelButton.Clicked += (_, _) => ShowAiSettings();
+        aiOuter.PackStart(_aiModelButton, false, false, 0);
         var aiTop = new Box(Orientation.Horizontal, 8);
         _aiSessionBox = new ComboBoxText();
         _aiSessionBox.Changed += (_, _) =>
         {
             var i = _aiSessionBox.Active;
-            if (i < 0 || i >= _aiSessions.Count) return;
-            _aiCurrent = _aiSessions[i];
+            if (_aiSessionRefreshing || _aiProjects == null) return;
+            var visible = FilteredAiSessions();
+            if (i < 0 || i >= visible.Count) return;
+            _aiCurrent = visible[i];
             RenderAiMessages();
         };
         aiTop.PackStart(_aiSessionBox, true, true, 0);
@@ -657,6 +684,14 @@ public sealed class MainWindow : Window
         aiSettingsBtn.Clicked += (_, _) => ShowAiSettings();
         aiTop.PackStart(aiSettingsBtn, false, false, 0);
         aiOuter.PackStart(aiTop, false, false, 0);
+        var aiActions = new Box(Orientation.Horizontal, 6);
+        var projectsButton = new Button("Proyek AI");
+        projectsButton.Clicked += (_, _) => ShowAiProjects();
+        var imageButton = new Button("Buat gambar");
+        imageButton.Clicked += (_, _) => ShowAiImage();
+        aiActions.PackStart(projectsButton, false, false, 0);
+        aiActions.PackStart(imageButton, false, false, 0);
+        aiOuter.PackStart(aiActions, false, false, 0);
         _aiMessagesBox = new Box(Orientation.Vertical, 8);
         aiOuter.PackStart(_aiMessagesBox, true, true, 0);
         _aiAttachmentRow = new Box(Orientation.Horizontal, 8);
@@ -1624,6 +1659,48 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>Pengaturan per situs (v0.6.0): UA, gambar, JS untuk host ini + Reset.</summary>
+    private async void ClearCurrentSiteData()
+    {
+        var tab = _activeBrowserTab;
+        if (tab == null || !Uri.TryCreate(tab.Url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+        { _statusLabel.Text = "Buka situs web terlebih dahulu."; return; }
+        var origin = uri.GetLeftPart(UriPartial.Authority);
+        using var confirm = new MessageDialog(this, DialogFlags.Modal, MessageType.Warning, ButtonsType.YesNo,
+            "Hapus data " + origin + " pada profil browser ini? Kamu bisa keluar dari akun situs.");
+        var yes = (ResponseType)confirm.Run() == ResponseType.Yes;
+        confirm.Destroy();
+        if (!yes) return;
+        try
+        {
+            await tab.View.ClearOriginAsync(origin);
+            Application.Invoke((_, _) =>
+            {
+                if (tab.Url == uri.AbsoluteUri) tab.View.Reload();
+                _statusLabel.Text = "Data origin dibersihkan: " + origin;
+            });
+        }
+        catch (Exception e) { Application.Invoke((_, _) => _statusLabel.Text = "Pembersihan belum lengkap: " + e.Message); }
+    }
+
+    private async void ToggleWebPip()
+    {
+        if (_activeBrowserTab is not { IsStartPage: false } tab) return;
+        try
+        {
+            var result = await tab.View.ToggleWebPipAsync();
+            Application.Invoke((_, _) => _statusLabel.Text = result switch
+            {
+                "ok" => "Video masuk Picture-in-Picture.",
+                "exited" => "Keluar dari Picture-in-Picture.",
+                "no-video" => "Tidak ada video di frame utama.",
+                "unsupported" => "PiP tidak didukung oleh halaman atau CEF.",
+                "denied" => "Situs menolak PiP.",
+                _ => "PiP gagal: " + result,
+            });
+        }
+        catch (Exception e) { Application.Invoke((_, _) => _statusLabel.Text = "PiP gagal: " + e.Message); }
+    }
+
     private void ShowSiteSettings()
     {
         var url = _activeBrowserTab?.Url;
@@ -1684,6 +1761,13 @@ public sealed class MainWindow : Window
         content.PackStart(imgCheck, false, false, 4);
         var jsCheck = new CheckButton("Aktifkan JavaScript") { Active = setting.JavaScriptEnabled };
         content.PackStart(jsCheck, false, false, 4);
+        var clearDataButton = new Button("Hapus data situs ini");
+        clearDataButton.Clicked += (_, _) => ClearCurrentSiteData();
+        content.PackStart(clearDataButton, false, false, 4);
+        var pipButton = new Button("Picture-in-Picture (video web)");
+        pipButton.Clicked += (_, _) => ToggleWebPip();
+        content.PackStart(pipButton, false, false, 4);
+        dialog.AddButton("Ganti proxy…", ResponseType.Apply);
         dialog.AddButton("Reset", ResponseType.Reject);
         dialog.AddButton("Batal", ResponseType.Cancel);
         dialog.AddButton("Simpan & muat ulang", ResponseType.Accept);
@@ -1716,6 +1800,7 @@ public sealed class MainWindow : Window
             _statusLabel.Text = "Pengaturan situs direset.";
         }
         dialog.Destroy();
+        if (response == ResponseType.Apply) ShowQuickProxyDialog();
     }
 
     /// <summary>Terapkan pengaturan situs untuk tab (dipanggil tiap navigasi + setelah dialog disimpan).</summary>
@@ -2528,10 +2613,92 @@ public sealed class MainWindow : Window
     /// <summary>Proxy &amp; DNS (Batch C, port iOS Models.swift). Proxy
     /// diterapkan saat CEF start — simpan lalu restart aplikasi. DNS
     /// kustom hanya tersimpan (CEF memakai DNS sistem).</summary>
+    private void ShowSyncDialog()
+    {
+        var settings = MjrSettings.Load();
+        var dialog = new Dialog("MJR Sync", this, DialogFlags.Modal);
+        dialog.SetDefaultSize(490, 330);
+        var root = (Box)dialog.ContentArea;
+        var endpoint = new Entry { Text = string.IsNullOrWhiteSpace(settings.SyncEndpoint) ? MjrSync.DefaultEndpoint : settings.SyncEndpoint };
+        var token = new Entry { Visibility = false, PlaceholderText = "Token baru (kosong = pakai tersimpan / pairing)" };
+        var passphrase = new Entry { Visibility = false, PlaceholderText = "Passphrase sync (min. 8 karakter)" };
+        var status = new Label("Sync manual mengirim bookmark, bacaan, riwayat, dan tema terenkripsi ke endpoint tepercaya. Gunakan passphrase yang sama. Konflik mengikuti versi remote.") { Wrap = true, Halign = Align.Start };
+        root.PackStart(endpoint, false, false, 6); root.PackStart(token, false, false, 6); root.PackStart(passphrase, false, false, 6);
+        root.PackStart(status, false, false, 6);
+        var send = new Button("Setuju & sync sekarang");
+        root.PackStart(send, false, false, 6);
+        bool closed = false;
+        send.Clicked += async (_, _) =>
+        {
+            string ep;
+            try { ep = MjrSync.Client.ValidateEndpoint(endpoint.Text); }
+            catch (Exception ex) { status.Text = ex.Message; return; }
+            var pass = passphrase.Text;
+            if (pass.Length < 8) { status.Text = "Passphrase minimal 8 karakter."; return; }
+            var s = MjrSettings.Load();
+            var previous = string.IsNullOrEmpty(s.SyncEndpoint) ? MjrSync.DefaultEndpoint : s.SyncEndpoint.TrimEnd('/');
+            var secret = token.Text.Trim();
+            if (secret.Length == 0 && ep == previous) secret = SecretStore.Get("mjr_sync_token") ?? s.SyncToken;
+            send.Sensitive = false; status.Text = "Menyinkronkan…";
+            try
+            {
+                using var client = new MjrSync.Client { Endpoint = ep, Token = secret, Passphrase = pass };
+                if (client.Token.Length == 0) await client.PairAsync("MJR Linux " + Environment.MachineName);
+                await SyncCollections.RunAsync(client);
+                SecretStore.Set("mjr_sync_token", client.Token);
+                s = MjrSettings.Load(); s.SyncEndpoint = ep; s.SyncToken = ""; s.SyncLastUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); s.Save();
+                Application.Invoke((_, _) =>
+                {
+                    if (!closed) { status.Text = "Sync selesai."; token.Text = ""; passphrase.Text = ""; send.Sensitive = true; }
+                    if (Gtk.Settings.Default is { } gtkSettings && MjrSettings.Load().ThemeVariant != "system") gtkSettings.ApplicationPreferDarkTheme = MjrSettings.Load().ThemeVariant == "premium-dark";
+                    if (_activeBrowserTab?.IsStartPage == true) BuildStartPage();
+                });
+            }
+            catch (Exception ex)
+            {
+                Application.Invoke((_, _) => { if (!closed) { status.Text = "Sync gagal: " + ex.Message; send.Sensitive = true; } });
+            }
+        };
+        dialog.AddButton("Tutup", ResponseType.Close);
+        dialog.ShowAll(); dialog.Run(); closed = true; dialog.Destroy();
+    }
+
+    private void ShowQuickProxyDialog()
+    {
+        var settings = MjrSettings.Load();
+        var profiles = settings.ProxyProfiles.Where(p => ProxyProfile.IsValid(p.Host, p.Port, p.Type)).ToList();
+        using var dialog = new Dialog("Ganti proxy", this, DialogFlags.Modal);
+        var root = (Box)dialog.ContentArea;
+        var choices = new ComboBoxText();
+        choices.AppendText("Tanpa proxy MJR (proxy sistem)");
+        foreach (var p in profiles) choices.AppendText(p.ToString());
+        var current = settings.Proxy;
+        choices.Active = !current.Enabled ? 0 : profiles.FindIndex(p => p.Matches(current.Host, current.Port, current.Type)) + 1;
+        if (current.Enabled && !profiles.Any(p => p.Matches(current.Host, current.Port, current.Type))) choices.Active = -1;
+        root.PackStart(choices, false, false, 8);
+        root.PackStart(new Label("Perubahan berlaku setelah restart aplikasi.") { Wrap = true }, false, false, 8);
+        dialog.AddButton("Batal", ResponseType.Cancel);
+        dialog.AddButton("Pakai", ResponseType.Accept);
+        dialog.ShowAll();
+        if ((ResponseType)dialog.Run() == ResponseType.Accept && choices.Active >= 0)
+        {
+            var s = MjrSettings.Load();
+            s.Proxy.Enabled = choices.Active != 0;
+            if (choices.Active > 0)
+            {
+                var p = profiles[choices.Active - 1];
+                s.Proxy.Host = p.Host; s.Proxy.Port = p.Port; s.Proxy.Type = p.Type;
+            }
+            s.Save();
+            _statusLabel.Text = "Proxy tersimpan — restart aplikasi agar berlaku untuk CEF.";
+        }
+        dialog.Destroy();
+    }
+
     private void ShowProxyDialog()
     {
         var dialog = new Dialog("Proxy & DNS", this, DialogFlags.Modal);
-        dialog.SetDefaultSize(480, 520);
+        dialog.SetDefaultSize(490, 650);
         var content = (Box)dialog.ContentArea;
         var root = new Box(Orientation.Vertical, 6) { Margin = 16 };
         var proxy = MjrSettings.Load().Proxy.Clone();
@@ -2564,6 +2731,8 @@ public sealed class MainWindow : Window
                 statusLabel.Text = "Port harus angka 1–65535.";
                 return;
             }
+            if (enableCheck.Active && !ProxyProfile.IsValid(hostEntry.Text.Trim(), port, (ProxyType)typeBox.Active))
+            { statusLabel.Text = "Host proxy tidak valid."; return; }
             var s = MjrSettings.Load();
             s.Proxy.Enabled = enableCheck.Active;
             s.Proxy.Host = hostEntry.Text.Trim();
@@ -2576,7 +2745,68 @@ public sealed class MainWindow : Window
                 : "Tersimpan. Proxy " + s.Proxy.ProxyServerArg + " berlaku setelah restart aplikasi.";
         };
         root.PackStart(saveBtn, false, false, 0);
-        content.PackStart(root, true, true, 0);
+        root.PackStart(new Label("Profil tersimpan (ganti cepat)") { Halign = Align.Start }, false, false, 0);
+        var profilesBox = new ComboBoxText();
+        List<ProxyProfile> profiles = new();
+        void RefreshProfiles()
+        {
+            profiles = MjrSettings.Load().ProxyProfiles;
+            profilesBox.RemoveAll();
+            foreach (var p in profiles) profilesBox.AppendText(p.ToString());
+            profilesBox.Active = profiles.Count == 0 ? -1 : 0;
+        }
+        RefreshProfiles();
+        root.PackStart(profilesBox, false, false, 0);
+        ProxyProfile? SelectedProfile() => profilesBox.Active >= 0 && profilesBox.Active < profiles.Count
+            ? profiles[profilesBox.Active] : null;
+        void AddAction(string text, System.Action action)
+        {
+            var btn = new Button(text);
+            btn.Clicked += (_, _) => action();
+            root.PackStart(btn, false, false, 0);
+        }
+        AddAction("Simpan proxy ke daftar", () =>
+        {
+            var host = hostEntry.Text.Trim();
+            if (!int.TryParse(portEntry.Text.Trim(), out var port)
+                || !ProxyProfile.IsValid(host, port, (ProxyType)typeBox.Active))
+            { statusLabel.Text = "Isi host dan port proxy yang valid."; return; }
+            var s = MjrSettings.Load();
+            var type = (ProxyType)typeBox.Active;
+            s.ProxyProfiles.RemoveAll(p => p.Matches(host, port, type));
+            s.ProxyProfiles.Add(new ProxyProfile { Name = host, Host = host, Port = port, Type = type });
+            s.Save(); RefreshProfiles();
+            statusLabel.Text = "Profil tersimpan.";
+        });
+        AddAction("Pakai profil terpilih", () =>
+        {
+            var p = SelectedProfile();
+            if (p == null || !ProxyProfile.IsValid(p.Host, p.Port, p.Type))
+            { statusLabel.Text = "Pilih profil yang valid."; return; }
+            var s = MjrSettings.Load();
+            s.Proxy.Enabled = true; s.Proxy.Host = p.Host; s.Proxy.Port = p.Port; s.Proxy.Type = p.Type;
+            s.Save();
+            enableCheck.Active = true; hostEntry.Text = p.Host; portEntry.Text = p.Port.ToString(); typeBox.Active = (int)p.Type;
+            statusLabel.Text = "Profil disimpan — restart aplikasi agar berlaku untuk CEF.";
+        });
+        AddAction("Tanpa proxy MJR", () =>
+        {
+            var s = MjrSettings.Load(); s.Proxy.Enabled = false; s.Save();
+            enableCheck.Active = false;
+            statusLabel.Text = "Proxy MJR mati — restart aplikasi agar berlaku untuk CEF (proxy sistem tetap berlaku).";
+        });
+        AddAction("Hapus profil terpilih", () =>
+        {
+            var p = SelectedProfile();
+            if (p == null) { statusLabel.Text = "Pilih profil dulu."; return; }
+            var s = MjrSettings.Load();
+            s.ProxyProfiles.RemoveAll(x => x.Matches(p.Host, p.Port, p.Type));
+            s.Save(); RefreshProfiles();
+            statusLabel.Text = "Profil dihapus dari daftar; proxy aktif tidak diubah.";
+        });
+        var scroll = new ScrolledWindow();
+        scroll.Add(root);
+        content.PackStart(scroll, true, true, 0);
         dialog.AddButton("Tutup", ResponseType.Close);
         dialog.ShowAll();
         dialog.Run();
@@ -3108,11 +3338,17 @@ public sealed class MainWindow : Window
     // subfolder, cari, urutkan, buka, salin path, hapus. Putar media
     // menunggu slice 4 (pemutar media ditunda); "Buka" memakai aplikasi
     // sistem untuk file media.
+    private LinuxFileActions MyFileActions() => new(this, DownloadPaths.DownloadFolder, RefreshMyFiles, path =>
+    {
+        if (Directory.Exists(path)) { _myFilesDir = path; RefreshMyFiles(); }
+        else OpenPath(path);
+    });
+
     private void RefreshMyFiles()
     {
         foreach (var child in _myFilesBox.Children.ToArray()) _myFilesBox.Remove(child);
         var root = DownloadPaths.DownloadFolder;
-        if (!_myFilesDir.StartsWith(root, StringComparison.OrdinalIgnoreCase)) _myFilesDir = root;
+        if (!DownloadFileOps.IsInside(root, _myFilesDir, true) || !Directory.Exists(_myFilesDir)) _myFilesDir = root;
         _myFilesPathLabel.Text = _myFilesDir == root ? "Folder unduhan" : _myFilesDir[root.Length..].TrimStart(System.IO.Path.DirectorySeparatorChar).Replace(System.IO.Path.DirectorySeparatorChar, '/');
         _myFilesUpBtn.Sensitive = _myFilesDir != root;
         var items = new List<FileSystemInfo>();
@@ -3123,6 +3359,7 @@ public sealed class MainWindow : Window
             items.AddRange(dir.GetFiles());
         }
         catch { }
+        items = items.Where(i => DownloadFileOps.IsInside(root, i.FullName)).ToList();
         if (_myFilesQuery.Length > 0)
         {
             var q = _myFilesQuery.ToLowerInvariant();
@@ -3151,8 +3388,20 @@ public sealed class MainWindow : Window
             var isDir = item is DirectoryInfo;
             var size = item is FileInfo fi ? fi.Length : 0;
             var row = new Box(Orientation.Horizontal, 8);
-            row.PackStart(new Label((isDir ? "📁 " : "📄 ") + item.Name +
-                (isDir ? " • Folder" : $" • {DownloadEngine.FormatBytes(size)} • {item.LastWriteTime:dd MMM yyyy HH:mm}")) { Halign = Align.Start }, false, false, 0);
+            var fileLabel = new Label((isDir ? "📁 " : "📄 ") + item.Name +
+                (isDir ? " • Folder" : $" • {DownloadEngine.FormatBytes(size)} • {item.LastWriteTime:dd MMM yyyy HH:mm}")) { Halign = Align.Start };
+            if (!isDir && PackageIcon.TryExtractPng(item.FullName) is { } iconBytes)
+            {
+                try
+                {
+                    using var original = new Gdk.Pixbuf(iconBytes);
+                    using var scaled = original.ScaleSimple(32, 32, Gdk.InterpType.Bilinear);
+                    row.PackStart(new Gtk.Image(scaled), false, false, 0);
+                    fileLabel.Text = item.Name + $" • {DownloadEngine.FormatBytes(size)} • {item.LastWriteTime:dd MMM yyyy HH:mm}";
+                }
+                catch { /* Icon cannot be decoded; keep generic file glyph. */ }
+            }
+            row.PackStart(fileLabel, false, false, 0);
             if (isDir)
             {
                 var dir = (DirectoryInfo)item;
@@ -3171,34 +3420,12 @@ public sealed class MainWindow : Window
                 row.PackStart(copyBtn, false, false, 0);
             }
             var target = item;
-            var delBtn = new Button("Hapus");
-            delBtn.Clicked += (_, _) => DeleteMyFile(target);
+            var delBtn = new Button(FileFavorites.Contains(target.FullName) ? "★ Kelola" : "Kelola…");
+            delBtn.Clicked += (_, _) => MyFileActions().Show(target.FullName);
             row.PackStart(delBtn, false, false, 0);
             _myFilesBox.PackStart(row, false, false, 0);
         }
         _myFilesBox.ShowAll();
-    }
-
-    private void DeleteMyFile(FileSystemInfo item)
-    {
-        var dialog = new Dialog("Hapus file?", this, DialogFlags.Modal);
-        dialog.AddButton("Batal", ResponseType.Cancel);
-        dialog.AddButton("Hapus", ResponseType.Accept);
-        ((Box)dialog.ContentArea).PackStart(new Label("Hapus " + item.Name + "?") { Halign = Align.Start }, false, false, 8);
-        dialog.ShowAll();
-        var ok = dialog.Run() == (int)ResponseType.Accept;
-        dialog.Destroy();
-        if (!ok) return;
-        try
-        {
-            if (item is DirectoryInfo d) d.Delete(recursive: true);
-            else item.Delete();
-        }
-        catch (Exception ex)
-        {
-            _statusLabel.Text = "Gagal menghapus: " + ex.Message;
-        }
-        RefreshMyFiles();
     }
 
     // --- Toolbar browser: isi kata sandi + forensik (slice 5) ---
@@ -3410,6 +3637,8 @@ public sealed class MainWindow : Window
     {
         _aiSettings = AiSettings.Load();
         _aiSessions = AiSessionStore.Load();
+        _aiProjects = AiProjectStore.Load();
+        _aiProjects.Prune(_aiSessions.Select(x => x.Id));
         _aiCurrent = _aiSessions.Count > 0 ? _aiSessions[0] : NewAiSession(add: true);
         RefreshAiSessionBox();
         RenderAiMessages();
@@ -3419,28 +3648,173 @@ public sealed class MainWindow : Window
     {
         var s = new AiSession
         {
-            Id = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(),
+            Id = Guid.NewGuid().ToString("N"),
             Title = "Percakapan baru",
             UpdatedAt = DateTime.Now,
         };
-        if (add) _aiSessions.Insert(0, s);
+        if (add)
+        {
+            _aiSessions.Insert(0, s);
+            if (!string.IsNullOrEmpty(_aiProjectFilter)) _aiProjects.SetSessionProject(s.Id, _aiProjectFilter);
+        }
         return s;
     }
 
     private void RefreshAiSessionBox()
     {
-        _aiSessionBox.RemoveAll();
-        foreach (var s in _aiSessions) _aiSessionBox.AppendText(s.Title);
-        _aiSessionBox.Active = _aiCurrent == null ? -1 : _aiSessions.IndexOf(_aiCurrent);
+        _aiSessionRefreshing = true;
+        try
+        {
+            var visible = FilteredAiSessions();
+            _aiSessionBox.RemoveAll();
+            foreach (var s in visible) _aiSessionBox.AppendText(s.Title);
+            _aiSessionBox.Active = _aiCurrent == null ? -1 : visible.IndexOf(_aiCurrent);
+        }
+        finally { _aiSessionRefreshing = false; }
+    }
+
+    private void ShowAiProjects()
+    {
+        using var dialog = new Dialog("Proyek AI", this, DialogFlags.Modal);
+        dialog.SetDefaultSize(460, 300);
+        var root = (Box)dialog.ContentArea;
+        var choices = new ComboBoxText();
+        var name = new Entry { PlaceholderText = "Nama proyek baru / nama pengganti" };
+        var status = new Label("Hapus proyek tidak menghapus chat.") { Wrap = true, Halign = Align.Start };
+        List<AiProject> list = new();
+        void LoadChoices()
+        {
+            list = _aiProjects.Projects.ToList();
+            choices.RemoveAll();
+            choices.AppendText("Semua sesi"); choices.AppendText("Tanpa proyek");
+            foreach (var project in list) choices.AppendText(project.Name);
+            choices.Active = _aiProjectFilter == null ? 0 : _aiProjectFilter == "" ? 1
+                : Math.Max(0, list.FindIndex(p => p.Id == _aiProjectFilter) + 2);
+        }
+        LoadChoices();
+        root.PackStart(choices, false, false, 6); root.PackStart(name, false, false, 6);
+        root.PackStart(status, false, false, 6);
+        AiProject? Selected() => choices.Active >= 2 && choices.Active - 2 < list.Count ? list[choices.Active - 2] : null;
+        void RefreshAi()
+        {
+            if (_aiCurrent == null || !FilteredAiSessions().Contains(_aiCurrent))
+                _aiCurrent = FilteredAiSessions().FirstOrDefault();
+            RefreshAiSessionBox(); RenderAiMessages();
+        }
+        void Add(string label, System.Action action)
+        {
+            var btn = new Button(label);
+            btn.Clicked += (_, _) => action();
+            root.PackStart(btn, false, false, 3);
+        }
+        Add("Tampilkan sesi terpilih", () =>
+        {
+            _aiProjectFilter = choices.Active == 0 ? null : choices.Active == 1 ? "" : Selected()?.Id;
+            RefreshAi(); status.Text = "Filter diterapkan.";
+        });
+        Add("Buat proyek", () =>
+        {
+            if (string.IsNullOrWhiteSpace(name.Text)) { status.Text = "Isi nama proyek."; return; }
+            _aiProjectFilter = _aiProjects.CreateProject(name.Text).Id; LoadChoices(); RefreshAi(); name.Text = "";
+        });
+        Add("Ubah nama proyek terpilih", () =>
+        {
+            if (Selected() is not { } p || string.IsNullOrWhiteSpace(name.Text)) return;
+            _aiProjects.RenameProject(p.Id, name.Text); LoadChoices(); RefreshAi();
+        });
+        Add("Hapus proyek terpilih", () =>
+        {
+            if (Selected() is not { } p) return;
+            using var confirm = new MessageDialog(dialog, DialogFlags.Modal, MessageType.Warning, ButtonsType.YesNo,
+                "Hapus proyek ini? Sesi chat tetap tersimpan.");
+            if ((ResponseType)confirm.Run() != ResponseType.Yes) { confirm.Destroy(); return; }
+            confirm.Destroy(); _aiProjects.DeleteProject(p.Id);
+            if (_aiProjectFilter == p.Id) _aiProjectFilter = null;
+            LoadChoices(); RefreshAi();
+        });
+        Add("Pindahkan sesi aktif ke pilihan", () =>
+        {
+            if (_aiCurrent == null || choices.Active == 0) { status.Text = "Pilih proyek atau Tanpa proyek."; return; }
+            _aiProjects.SetSessionProject(_aiCurrent.Id, Selected()?.Id);
+            RefreshAi(); status.Text = "Sesi dipindahkan.";
+        });
+        dialog.AddButton("Tutup", ResponseType.Close); dialog.ShowAll(); dialog.Run(); dialog.Destroy();
+    }
+
+    private void ShowAiImage()
+    {
+        var settings = AiSettings.Load();
+        if (!AiImageClient.IsSupported(settings) || !settings.Configured)
+        { _statusLabel.Text = "Pilih provider OpenAI-compatible dan isi API key dulu."; return; }
+        var dialog = new Dialog("Buat gambar · " + settings.Provider.DisplayName, this, DialogFlags.Modal);
+        dialog.SetDefaultSize(520, 360);
+        var root = (Box)dialog.ContentArea;
+        var prompt = new Entry { PlaceholderText = "Deskripsikan gambar" };
+        var model = new Entry { Text = AiImageClient.ImageModels[0].Id };
+        var sizes = new ComboBoxText();
+        foreach (var size in AiImageClient.Sizes) sizes.AppendText(size);
+        sizes.Active = 0;
+        var status = new Label("") { Wrap = true, Halign = Align.Start };
+        root.PackStart(prompt, false, false, 6); root.PackStart(model, false, false, 6);
+        root.PackStart(sizes, false, false, 6); root.PackStart(status, false, false, 6);
+        var preview = new Gtk.Image();
+        root.PackStart(preview, true, true, 6);
+        var generate = new Button("Buat & simpan");
+        bool closed = false;
+        generate.Clicked += async (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(prompt.Text) || string.IsNullOrWhiteSpace(model.Text)) return;
+            var text = prompt.Text; var modelId = model.Text; var size = AiImageClient.Sizes[sizes.Active];
+            generate.Sensitive = false; status.Text = "Membuat gambar…";
+            try
+            {
+                var bytes = await AiImageClient.GenerateAsync(settings, text, modelId, size);
+                if (bytes.Length > 32 * 1024 * 1024) throw new InvalidOperationException("Gambar terlalu besar.");
+                Application.Invoke((_, _) =>
+                {
+                    if (closed) return;
+                    try
+                    {
+                        using var pixbuf = new Gdk.Pixbuf(bytes);
+                        var path = System.IO.Path.Combine(DownloadPaths.DownloadFolder, "AI-" + Guid.NewGuid().ToString("N") + ".png");
+                        Directory.CreateDirectory(DownloadPaths.DownloadFolder);
+                        pixbuf.Save(path, "png");
+                        var ratio = Math.Min(1.0, 300.0 / Math.Max(pixbuf.Width, pixbuf.Height));
+                        preview.Pixbuf = pixbuf.ScaleSimple(Math.Max(1, (int)(pixbuf.Width * ratio)), Math.Max(1, (int)(pixbuf.Height * ratio)), Gdk.InterpType.Bilinear);
+                        status.Text = "Tersimpan: " + System.IO.Path.GetFileName(path);
+                        RefreshMyFiles();
+                    }
+                    catch (Exception ex) { status.Text = "Gagal: " + ex.Message; }
+                    finally { generate.Sensitive = true; }
+                });
+            }
+            catch (Exception ex)
+            {
+                Application.Invoke((_, _) => { if (!closed) { status.Text = "Gagal: " + ex.Message; generate.Sensitive = true; } });
+            }
+        };
+        root.PackStart(generate, false, false, 6);
+        dialog.AddButton("Tutup", ResponseType.Close);
+        dialog.ShowAll(); dialog.Run(); closed = true; dialog.Destroy();
     }
 
     private void RenderAiMessages()
     {
         foreach (var child in _aiMessagesBox.Children.ToArray()) _aiMessagesBox.Remove(child);
+        _aiModelButton.Label = AiWelcome.ModelLabel(_aiSettings);
         var messages = _aiCurrent?.Messages ?? new List<AiMessage>();
         if (messages.Count == 0)
         {
-            _aiMessagesBox.PackStart(new Label("Tanya apa saja.\nLampirkan 1 foto/file per pertanyaan.") { Halign = Align.Start }, false, false, 0);
+            var panel = new Box(Orientation.Vertical, 8) { Margin = 20, Halign = Align.Start };
+            panel.PackStart(new Label { Markup = "<span size='xx-large' weight='bold'>" + AiWelcome.Greeting + "</span>", Halign = Align.Start, Wrap = true }, false, false, 0);
+            panel.PackStart(new Label(_aiSettings.Configured ? "Tanya apa saja, atau mulai dari saran ini." : "Isi kunci API dan pilih model di Pengaturan.") { Halign = Align.Start, Wrap = true }, false, false, 0);
+            foreach (var prompt in AiWelcome.Suggestions)
+            {
+                var button = new Button(prompt + "  ›");
+                button.Clicked += (_, _) => { _aiInput.Text = prompt; _aiInput.GrabFocus(); };
+                panel.PackStart(button, false, false, 0);
+            }
+            _aiMessagesBox.PackStart(panel, false, false, 0);
             _aiMessagesBox.ShowAll();
             return;
         }
@@ -3851,8 +4225,9 @@ public sealed class MainWindow : Window
     private void DeleteAiSession()
     {
         if (_aiCurrent == null) return;
+        _aiProjects.SetSessionProject(_aiCurrent.Id, null);
         _aiSessions.RemoveAll(s => s.Id == _aiCurrent.Id);
-        _aiCurrent = _aiSessions.Count > 0 ? _aiSessions[0] : null;
+        _aiCurrent = FilteredAiSessions().FirstOrDefault();
         RefreshAiSessionBox();
         RenderAiMessages();
         _ = Task.Run(() => AiSessionStore.Save(_aiSessions));
@@ -4060,6 +4435,7 @@ public sealed class MainWindow : Window
                 s.AiProvider = selected.DisplayName;
                 s.Save();
                 _aiSettings = AiSettings.Load();
+                RenderAiMessages();
                 _statusLabel.Text = "Pengaturan AI disimpan.";
             }
             break;
@@ -4120,6 +4496,8 @@ public sealed class MainWindow : Window
             new("🧩", "Ekstensi Chrome", "Pasang ekstensi dari Chrome Web Store + Load Unpacked.", "Browser", null, () => ShowExtensionsDialog()),
             new("🎬", "Widevine (DRM)", "Status CDM + pasang untuk video ber-DRM (Spotify, dll.).", "Browser", null, () => ShowWidevineDialog()),
             new("🌐", "Proxy & DNS", "Proxy HTTP/SOCKS5 + DNS kustom (tersimpan).", "Jaringan", null, () => ShowProxyDialog()),
+            new("🌐", "Ganti proxy", "Pilih profil; berlaku setelah restart.", "Jaringan", null, () => ShowQuickProxyDialog()),
+            new("🔄", "MJR Sync", "Sync bookmark, bacaan, riwayat, dan tema terenkripsi.", "Jaringan", null, () => ShowSyncDialog()),
             new("💾", "Backup & Restore", "Satu file .tgz terenkripsi passphrase berisi semua data app.", "Data", null, () => ShowBackupRestore()),
         };
     }

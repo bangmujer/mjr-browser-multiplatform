@@ -17,7 +17,16 @@ public sealed class ProxyProfile
     public string Host { get; set; } = "";
     public int Port { get; set; } = 8080;
     public ProxyType Type { get; set; } = ProxyType.Http;
-    public override string ToString() => Name + " — " + Host + ":" + Port;
+    public override string ToString() => Name + " — " + Host + ":" + Port + " (" + Type + ")";
+    public bool Matches(string host, int port, ProxyType type) =>
+        string.Equals(Host.Trim(), host.Trim(), StringComparison.OrdinalIgnoreCase) && Port == port && Type == type;
+    public static bool IsValid(string host, int port, ProxyType type)
+    {
+        if (!Enum.IsDefined(type) || !MjrProxy.IsValidPort(port) || string.IsNullOrWhiteSpace(host)
+            || host.Trim().Any(c => char.IsWhiteSpace(c) || "/@?#".Contains(c) || c == '\\')) return false;
+        return Uri.TryCreate(MjrProxy.ProxyRuleUrl(host, port, false), UriKind.Absolute, out var uri)
+            && uri.HostNameType != UriHostNameType.Unknown && uri.Port == port;
+    }
 }
 
 public sealed class ProxySettings

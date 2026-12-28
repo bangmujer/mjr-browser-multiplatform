@@ -326,9 +326,24 @@ public partial class MainWindow
         RefreshMyFiles();
     }
 
+    private void RenameDownloadFile(string path)
+    {
+        var win = ViewerWindow("Ubah nama", 460, 165);
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        var field = new TextBox { Text = Path.GetFileName(path) };
+        panel.Children.Add(field);
+        panel.Children.Add(MakeJobButton("Simpan", () =>
+        {
+            try { DownloadFileOps.Rename(DownloadPaths.DownloadFolder, path, field.Text); win.Close(); RefreshMyFiles(); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Ubah nama", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        }));
+        win.Content = panel;
+        win.ShowDialog();
+    }
+
     private void MyFilesFavorites_Click(object sender, RoutedEventArgs e)
     {
-        var favorites = FileFavorites.All();
+        var favorites = FileFavorites.All().Where(p => DownloadFileOps.IsInside(DownloadPaths.DownloadFolder, p)).ToList();
         var win = ViewerWindow("Favorit", 640, 480);
         var list = new StackPanel { Margin = new Thickness(12) };
         if (favorites.Count == 0)
@@ -395,7 +410,7 @@ public partial class MainWindow
         void Render()
         {
             list.Children.Clear();
-            var items = RecentlyDeleted.List();
+            var items = RecentlyDeleted.List().Where(i => DownloadFileOps.IsInside(DownloadPaths.DownloadFolder, i.OriginalPath)).ToList();
             if (items.Count == 0)
             {
                 list.Children.Add(new TextBlock
@@ -424,6 +439,7 @@ public partial class MainWindow
                 });
                 row.Children.Add(MakeJobButton("Pulihkan", () =>
                 {
+                    if (!DownloadFileOps.IsInside(DownloadPaths.DownloadFolder, captured.OriginalPath)) { StatusText.Text = "Path asal tidak aman."; return; }
                     var err = RecentlyDeleted.Restore(captured);
                     StatusText.Text = err ?? captured.DisplayName + " dipulihkan.";
                     Render();
@@ -471,8 +487,16 @@ public partial class MainWindow
         var folders = new List<string> { root };
         try
         {
-            folders.AddRange(Directory.GetDirectories(
-                root, "*", SearchOption.AllDirectories));
+            var pending = new Stack<string>();
+            pending.Push(root);
+            while (pending.TryPop(out var parent))
+            {
+                foreach (var child in Directory.GetDirectories(parent))
+                {
+                    if (!DownloadFileOps.IsInside(root, child)) continue;
+                    folders.Add(child); pending.Push(child);
+                }
+            }
         }
         catch
         {
@@ -498,13 +522,8 @@ public partial class MainWindow
         moveBtn.Click += (_, _) =>
         {
             if (list.SelectedIndex < 0) return;
-            var dest = FileMove.Move(item.FullName, folders[list.SelectedIndex],
-                out var error);
-            if (dest == null)
-            {
-                StatusText.Text = "Gagal memindah: " + error;
-                return;
-            }
+            try { DownloadFileOps.Move(root, item.FullName, folders[list.SelectedIndex]); }
+            catch (Exception ex) { StatusText.Text = "Gagal memindah: " + ex.Message; return; }
             StatusText.Text = item.Name + " dipindah.";
             win.Close();
             RefreshMyFiles();
