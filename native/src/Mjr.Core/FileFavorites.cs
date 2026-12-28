@@ -18,6 +18,7 @@ public static class FileFavorites
         "mjr-file-favorites.json");
 
     private static readonly object Lock = new();
+    private static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     public static List<string> All()
     {
@@ -32,7 +33,7 @@ public static class FileFavorites
 
     public static bool Contains(string path)
     {
-        lock (Lock) return Load().Contains(path, StringComparer.OrdinalIgnoreCase);
+        lock (Lock) return Load().Contains(path, PathComparer);
     }
 
     /// <summary>Toggle; mengembalikan keadaan sesudahnya (true = favorit).</summary>
@@ -42,7 +43,7 @@ public static class FileFavorites
         {
             var list = Load();
             var existing = list.FirstOrDefault(
-                p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+                p => PathComparer.Equals(p, path));
             if (existing != null)
             {
                 list.Remove(existing);
@@ -112,7 +113,7 @@ public static class RecentlyDeleted
         {
             var items = Load();
             var alive = items
-                .Where(i => File.Exists(StoredPath(i)) || Directory.Exists(StoredPath(i)))
+                .Where(i => ValidStoredName(i.StoredName) && (File.Exists(StoredPath(i)) || Directory.Exists(StoredPath(i))))
                 .OrderByDescending(i => i.DeletedAt)
                 .ToList();
             if (alive.Count != items.Count) Save(alive);
@@ -120,8 +121,13 @@ public static class RecentlyDeleted
         }
     }
 
-    private static string StoredPath(TrashedItem item) =>
-        Path.Combine(TrashDir, item.StoredName);
+    private static bool ValidStoredName(string name) => !string.IsNullOrWhiteSpace(name)
+        && name is not "." and not ".." && name.IndexOfAny(new[] { '/', '\\' }) < 0 && Path.GetFileName(name) == name;
+    private static string StoredPath(TrashedItem item)
+    {
+        if (!ValidStoredName(item.StoredName)) throw new IOException("Indeks Baru Dihapus tidak valid.");
+        return Path.Combine(TrashDir, item.StoredName);
+    }
 
     /// <summary>Pindah berkas/folder ke sampah. Null bila berhasil.</summary>
     public static string? MoveToTrash(string path)
@@ -135,10 +141,12 @@ public static class RecentlyDeleted
                 if (!isDir && !File.Exists(path)) return "Berkas tidak ditemukan.";
                 var stored = DateTime.UtcNow.Ticks + "-" + Path.GetFileName(path);
                 var dest = Path.Combine(TrashDir, stored);
-                MoveAny(path, dest);
                 var items = Load();
-                items.Insert(0, new TrashedItem(stored, path, DateTime.Now, isDir));
+                var record = new TrashedItem(stored, path, DateTime.Now, isDir);
+                items.Insert(0, record);
                 Save(items);
+                try { MoveAny(path, dest); }
+                catch { if (!File.Exists(dest) && !Directory.Exists(dest)) { items.Remove(record); Save(items); } throw; }
                 return null;
             }
             catch (Exception ex)
@@ -210,29 +218,46 @@ public static class RecentlyDeleted
         catch (IOException)
         {
             // Beda volume: salin lalu hapus.
-            if (Directory.Exists(src))
+            var temp = dest + ".mjr-copy-" + Guid.NewGuid().ToString("N");
+            try
             {
-                CopyDirectory(src, dest);
-                Directory.Delete(src, recursive: true);
+                if (Directory.Exists(src))
+                {
+                    CopyDirectory(src, temp);
+                    Directory.Move(temp, dest);
+                    Directory.Delete(src, recursive: true);
+                }
+                else
+                {
+                    File.Copy(src, temp);
+                    File.Move(temp, dest);
+                    File.Delete(src);
+                }
             }
-            else
+            finally
             {
-                File.Copy(src, dest);
-                File.Delete(src);
+                if (Directory.Exists(temp)) Directory.Delete(temp, recursive: true);
+                else if (File.Exists(temp)) File.Delete(temp);
             }
         }
     }
 
     private static void CopyDirectory(string src, string dest)
     {
+        if ((File.GetAttributes(src) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Tautan simbolik tidak didukung.");
         Directory.CreateDirectory(dest);
         foreach (var file in Directory.GetFiles(src))
+        {
+            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Tautan simbolik tidak didukung.");
             File.Copy(file, Path.Combine(dest, Path.GetFileName(file)));
+        }
         foreach (var dir in Directory.GetDirectories(src))
             CopyDirectory(dir, Path.Combine(dest, Path.GetFileName(dir)));
     }
 
-    internal static string UniqueSibling(string path)
+    public static string UniqueSibling(string path)
     {
         var dir = Path.GetDirectoryName(path) ?? "";
         var name = Path.GetFileNameWithoutExtension(path);
@@ -263,14 +288,15 @@ public static class RecentlyDeleted
 
     private static void Save(List<TrashedItem> items)
     {
+        Directory.CreateDirectory(BaseDir);
+        var temp = IndexFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            Directory.CreateDirectory(BaseDir);
-            File.WriteAllText(IndexFile, JsonSerializer.Serialize(items));
+            File.WriteAllText(temp, JsonSerializer.Serialize(items));
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.Move(temp, IndexFile, overwrite: true);
         }
-        catch
-        {
-        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 }
 

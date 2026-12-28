@@ -32,6 +32,12 @@
             android:text="Hapus riwayat" />
     </LinearLayout>
 
+    <Button
+        android:id="@+id/browserSyncButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="MJR Sync (data browser)" />
+
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -56,6 +62,12 @@
                 android:text="File Saya"
                 android:textSize="16sp"
                 android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/fileActionsButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Kelola file • Favorit • Baru Dihapus" />
 
             <LinearLayout
                 android:layout_width="match_parent"

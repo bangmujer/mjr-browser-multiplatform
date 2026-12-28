@@ -61,7 +61,7 @@ dependencies {
     // v0.8.2: tarik refresh (SwipeRefreshLayout membungkus WebView).
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
-    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.webkit:webkit:1.13.0")
     // Slice 5: SecretStore (EncryptedSharedPreferences), QR (zxing-core
     // encode/decode + ML Kit kamera), CameraX (pindai QR).
     implementation("androidx.security:security-crypto:1.0.0")

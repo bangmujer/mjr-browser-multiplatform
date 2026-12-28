@@ -148,6 +148,51 @@ public sealed class CefBrowserView : DrawingArea
         _browser.GetHost().ShowDevTools(info, new DevToolsClient(), new CefBrowserSettings(), new CefPoint(0, 0));
     }
 
+    public async Task ClearOriginAsync(string origin)
+    {
+        var browser = _browser ?? throw new InvalidOperationException("Browser belum siap.");
+        await CefCdp.CallAsync(browser, "Storage.clearDataForOrigin", p =>
+        {
+            p.SetString("origin", origin); p.SetString("storageTypes", "all");
+        });
+        // sessionStorage is scoped to the active document. Verify origin inside JS.
+        var expression = "(function(){if(location.origin!==" + System.Text.Json.JsonSerializer.Serialize(origin)
+            + ")throw Error('Origin changed');sessionStorage.clear();return true;})()";
+        var response = await CefCdp.CallAsync(browser, "Runtime.evaluate", p =>
+        {
+            p.SetString("expression", expression); p.SetBool("returnByValue", true);
+        });
+        using var result = System.Text.Json.JsonDocument.Parse(response);
+        if (result.RootElement.TryGetProperty("exceptionDetails", out _))
+            throw new InvalidOperationException("sessionStorage gagal dibersihkan.");
+    }
+
+    public async Task<string> ToggleWebPipAsync()
+    {
+        var browser = _browser ?? throw new InvalidOperationException("Browser belum siap.");
+        var script = """
+            (async()=> {
+              try {
+                if(document.pictureInPictureElement){await document.exitPictureInPicture();return 'exited';}
+                if(!document.pictureInPictureEnabled)return 'unsupported';
+                const v=[...document.querySelectorAll('video')].filter(x=>x.readyState>=2&&x.videoWidth>0)
+                  .sort((a,b)=>b.videoWidth*b.videoHeight-a.videoWidth*a.videoHeight)[0];
+                if(!v)return 'no-video';
+                if(v.disablePictureInPicture)return 'denied';
+                await v.requestPictureInPicture();return 'ok';
+              }catch(e){return 'error:'+e.name;}
+            })()
+            """;
+        var result = await CefCdp.CallAsync(browser, "Runtime.evaluate", p =>
+        {
+            p.SetString("expression", script); p.SetBool("returnByValue", true);
+            p.SetBool("awaitPromise", true); p.SetBool("userGesture", true);
+        });
+        using var doc = System.Text.Json.JsonDocument.Parse(result);
+        return doc.RootElement.TryGetProperty("result", out var value) && value.TryGetProperty("value", out var v)
+            ? v.GetString() ?? "error" : "error";
+    }
+
     public void CloseDevTools() => _browser?.GetHost().CloseDevTools();
     public string LastMediaJson => _lastMediaJson;
     public string CurrentUrl => _currentUrl;

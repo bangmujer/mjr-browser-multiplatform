@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private var currentTabId = R.id.nav_browser
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        MjrSync.applyTheme(applicationContext)
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -47,6 +48,34 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNav.setOnItemSelectedListener { item ->
             showTab(item.itemId)
             true
+        }
+    }
+
+    fun supportsBrowserPip(): Boolean = android.os.Build.VERSION.SDK_INT >= 26 &&
+        packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
+        currentTabId == R.id.nav_browser
+
+    fun enterBrowserPip(width: Int, height: Int): Boolean {
+        if (!supportsBrowserPip() || android.os.Build.VERSION.SDK_INT < 26) return false
+        val ratio = (width.toDouble() / height).coerceIn(1.0 / 2.39, 2.39)
+        browserFragment()?.setPipChrome(true)
+        binding.bottomNav.visibility = android.view.View.GONE
+        val ok = runCatching {
+            enterPictureInPictureMode(android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(android.util.Rational((ratio * 1000).toInt(), 1000)).build())
+        }.getOrDefault(false)
+        if (!ok) {
+            browserFragment()?.setPipChrome(false)
+            binding.bottomNav.visibility = android.view.View.VISIBLE
+        }
+        return ok
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (!isInPictureInPictureMode) {
+            binding.bottomNav.visibility = android.view.View.VISIBLE
+            browserFragment()?.setPipChrome(false)
         }
     }
 
@@ -105,6 +134,10 @@ class MainActivity : AppCompatActivity() {
 
     /** Buka halaman Forensik untuk URL browser saat ini (dari toolbar). */
     fun showForensics() {
+        if (browserFragment()?.isPrivateActive() == true) {
+            android.widget.Toast.makeText(this, "Forensik tidak merekam tab samaran.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         val f = ForensicsFragment()
         val tx = supportFragmentManager.beginTransaction()
         tabFragments[currentTabId]?.let { tx.hide(it) }

@@ -376,6 +376,7 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuEntry(I18n.Tr("MJR Sync…"), ShowSyncDialog));
         menu.Items.Add(BuildSafariMenu());
         menu.Items.Add(MenuEntry("Laporan privasi", ShowPrivacyReport));
+        menu.Items.Add(BuildQuickProxyMenu());
         menu.Items.Add(MenuEntry("Cookie situs ini", ShowCookiesDialog));
         menu.Items.Add(MenuEntry("Hapus data situs ini", DeleteCurrentSiteData));
         menu.Items.Add(MenuEntry("Hapus data…", ShowClearDataDialog));
@@ -1156,34 +1157,74 @@ public partial class MainWindow : Window
         win.ShowDialog();
     }
 
-    /// Hapus data situs yang sedang dibuka (port iOS v1.3.50):
-    /// cookie domain itu + local/session storage + IndexedDB +
-    /// Cache Storage + service worker + OPFS origin itu, lalu reload.
+    // Port iOS v1.3.51: pilih profil yang telah disimpan, tanpa membuka pengaturan.
+    private MenuItem BuildQuickProxyMenu()
+    {
+        var menu = new MenuItem { Header = "Ganti proxy (restart)" };
+        var settings = MjrSettings.Load();
+        void Add(string label, ProxyProfile? profile)
+        {
+            var item = new MenuItem
+            {
+                Header = label, IsCheckable = true,
+                IsChecked = profile == null ? !settings.Proxy.Enabled
+                    : settings.Proxy.Enabled && profile.Matches(settings.Proxy.Host, settings.Proxy.Port, settings.Proxy.Type),
+            };
+            item.Click += (_, _) =>
+            {
+                var s = MjrSettings.Load();
+                s.Proxy.Enabled = profile != null;
+                if (profile != null)
+                {
+                    s.Proxy.Host = profile.Host; s.Proxy.Port = profile.Port; s.Proxy.Type = profile.Type;
+                }
+                s.Save();
+                StatusText.Text = "Proxy tersimpan — restart aplikasi agar berlaku untuk CEF.";
+            };
+            menu.Items.Add(item);
+        }
+        Add("Tanpa proxy MJR (proxy sistem)", null);
+        foreach (var p in settings.ProxyProfiles.Where(p => ProxyProfile.IsValid(p.Host, p.Port, p.Type)))
+            Add(p.ToString(), p);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry("Kelola profil…", () => new ProxyWindow { Owner = this }.ShowDialog()));
+        return menu;
+    }
+
+    /// Hapus data origin pada konteks tab aktif, tidak memakai cookie manager global.
+    /// CDP membersihkan storage termasuk HttpOnly cookies, IndexedDB, Cache Storage, OPFS;
+    /// sessionStorage pada dokumen aktif dibersihkan terpisah.
     private async void DeleteCurrentSiteData()
     {
-        var url = _activeTab?.Browser.Address ?? "";
-        var host = SiteSettingsStore.HostOf(url);
-        if (host == null || _activeTab == null)
+        var tab = _activeTab;
+        var url = tab?.Browser.Address;
+        if (tab == null || !Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         { StatusText.Text = "Buka dulu halaman web untuk menghapus data situsnya."; return; }
+        var origin = uri.GetLeftPart(UriPartial.Authority);
         var confirm = MessageBox.Show(
-            "Hapus semua data " + host + "? Cookie, storage, IndexedDB, cache, service worker, dan OPFS situs ini dihapus. Kamu keluar dari akun di situs itu.",
+            "Hapus data " + origin + " pada profil tab ini? Kamu dapat keluar dari akun pada situs tersebut.",
             "Hapus data situs ini", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-        if (confirm != MessageBoxResult.Yes) return;
+        if (confirm != MessageBoxResult.Yes || tab.Browser.Address != url) return;
         try
         {
-            var cookies = await Cef.GetGlobalCookieManager().VisitUrlCookiesAsync(url, true);
-            foreach (var c in cookies)
-                await Cef.GetGlobalCookieManager().DeleteCookiesAsync(url, c.Name);
+            using var devtools = tab.Browser.GetDevToolsClient();
+            var client = new CefSharp.DevTools.Storage.StorageClient(devtools);
+            var result = await client.ClearDataForOriginAsync(origin, "all");
+            if (!result.Success) throw new InvalidOperationException("CEF gagal menghapus penyimpanan origin.");
+            if (tab.Browser.Address == url)
+            {
+                var session = await tab.Browser.GetMainFrame().EvaluateScriptAsync(
+                    "(function(){if(location.origin!==" + JsonSerializer.Serialize(origin) + ")throw Error('Origin changed');sessionStorage.clear();return true;})()");
+                if (!session.Success) throw new InvalidOperationException("sessionStorage gagal dibersihkan.");
+                if (tab.Browser.Address == url) tab.Browser.Reload();
+            }
+            StatusText.Text = "Pembersihan penyimpanan " + origin + " selesai.";
         }
-        catch { }
-        var js = "(async()=>{try{localStorage.clear()}catch(e){}try{sessionStorage.clear()}catch(e){}"
-            + "try{for(const k of await caches.keys())await caches.delete(k)}catch(e){}"
-            + "try{const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}catch(e){}"
-            + "try{const dbs=await indexedDB.databases();for(const d of dbs)if(d.name)indexedDB.deleteDatabase(d.name)}catch(e){}"
-            + "try{const root=await navigator.storage.getDirectory();for await(const [name] of root.entries())await root.removeEntry(name,{recursive:true})}catch(e){}"
-            + "location.reload()})()";
-        _activeTab.Browser.ExecuteScriptAsync(js);
-        StatusText.Text = "Data " + host + " dihapus.";
+        catch (Exception ex)
+        {
+            StatusText.Text = "Pembersihan data situs belum lengkap: " + ex.Message;
+        }
     }
 
     /// <summary>Cookie situs ini (port CookiesView iOS): daftar nama
@@ -2812,7 +2853,7 @@ public partial class MainWindow : Window
     {
         MyFilesList.Children.Clear();
         var root = DownloadPaths.DownloadFolder;
-        if (!_myFilesDir.StartsWith(root, StringComparison.OrdinalIgnoreCase)) _myFilesDir = root;
+        if (!DownloadFileOps.IsInside(root, _myFilesDir, true) || !Directory.Exists(_myFilesDir)) _myFilesDir = root;
         MyFilesPath.Text = _myFilesDir == root ? "Folder unduhan" : _myFilesDir[root.Length..].TrimStart(Path.DirectorySeparatorChar).Replace(Path.DirectorySeparatorChar, '/');
         MyFilesUpBtn.IsEnabled = _myFilesDir != root;
         List<FileSystemInfo> items = new();
@@ -2823,6 +2864,7 @@ public partial class MainWindow : Window
             items.AddRange(dir.GetFiles());
         }
         catch { }
+        items = items.Where(i => DownloadFileOps.IsInside(root, i.FullName)).ToList();
         if (_myFilesQuery.Length > 0)
         {
             var q = _myFilesQuery.ToLowerInvariant();
@@ -2879,6 +2921,7 @@ public partial class MainWindow : Window
             {
                 var dir = (DirectoryInfo)item;
                 row.Children.Add(MakeJobButton("Buka", () => { _myFilesDir = dir.FullName; RefreshMyFiles(); }));
+                row.Children.Add(MakeJobButton(FileFavorites.Contains(dir.FullName) ? "★ Favorit" : "Favorit", () => ToggleFavorite(dir.FullName)));
             }
             else
             {
@@ -2897,6 +2940,16 @@ public partial class MainWindow : Window
                 row.Children.Add(MakeJobButton("Salin path", () => Clipboard.SetText(path)));
             }
             var target = item;
+            row.Children.Add(MakeJobButton("Ubah nama", () => RenameDownloadFile(target.FullName)));
+            row.Children.Add(MakeJobButton("Duplikat", () => {
+                try { DownloadFileOps.Duplicate(root, target.FullName); RefreshMyFiles(); }
+                catch (Exception ex) { StatusText.Text = ex.Message; }
+            }));
+            if (!isDir && Path.GetExtension(target.FullName).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+                row.Children.Add(MakeJobButton("Ekstrak ZIP", () => {
+                    try { DownloadFileOps.ExtractZip(root, target.FullName); RefreshMyFiles(); }
+                    catch (Exception ex) { StatusText.Text = ex.Message; }
+                }));
             row.Children.Add(MakeJobButton("Pindah…", () => MoveMyFile(target)));
             row.Children.Add(MakeJobButton("Hapus", () => DeleteMyFile(target)));
             MyFilesList.Children.Add(row);
@@ -2909,8 +2962,8 @@ public partial class MainWindow : Window
             "Pindah " + item.Name + " ke Baru Dihapus? Bisa dipulihkan dari sana.",
             "Hapus file", MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (result != MessageBoxResult.Yes) return;
-        var error = RecentlyDeleted.MoveToTrash(item.FullName);
-        StatusText.Text = error ?? item.Name + " dipindah ke Baru Dihapus.";
+        try { DownloadFileOps.Trash(DownloadPaths.DownloadFolder, item.FullName); StatusText.Text = item.Name + " dipindah ke Baru Dihapus."; }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
         RefreshMyFiles();
     }
 
@@ -3035,14 +3088,29 @@ public partial class MainWindow : Window
         var messages = _aiCurrent?.Messages ?? new List<AiMessage>();
         if (messages.Count == 0)
         {
-            AiMessages.Children.Add(new TextBlock
+            var welcome = new StackPanel { MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(8, 28, 8, 16) };
+            welcome.Children.Add(new TextBlock
             {
-                Text = "Tanya apa saja.\nLampirkan 1 foto/file per pertanyaan.",
-                Foreground = System.Windows.Media.Brushes.Gray,
+                Text = AiWelcome.Greeting, FontSize = 30, FontWeight = FontWeights.Bold,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 24, 0, 0),
-                TextAlignment = TextAlignment.Center,
             });
+            welcome.Children.Add(new TextBlock
+            {
+                Text = _aiSettings.Configured ? "Tanya apa saja, atau mulai dari saran ini." : "Isi kunci API dan pilih model di Pengaturan.",
+                Opacity = .75, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 14),
+            });
+            var model = new Button { Content = AiWelcome.ModelLabel(_aiSettings), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
+            model.Click += AiSettings_Click;
+            welcome.Children.Add(model);
+            var suggestions = new StackPanel();
+            foreach (var prompt in AiWelcome.Suggestions)
+            {
+                var button = new Button { Content = prompt + "  ›", HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(16, 10, 16, 10), Margin = new Thickness(0, 3, 0, 3) };
+                button.Click += (_, _) => { AiInput.Text = prompt; AiInput.Focus(); AiInput.CaretIndex = AiInput.Text.Length; };
+                suggestions.Children.Add(button);
+            }
+            welcome.Children.Add(suggestions);
+            AiMessages.Children.Add(welcome);
             return;
         }
         foreach (var m in messages)
@@ -3631,6 +3699,7 @@ public partial class MainWindow : Window
             s.AiProvider = selected.DisplayName;
             s.Save();
             _aiSettings = AiSettings.Load();
+            RenderAiMessages();
             win.Close();
             StatusText.Text = "Pengaturan AI disimpan.";
         };
@@ -4235,7 +4304,7 @@ public partial class MainWindow : Window
             return;
         }
         string text;
-        try { text = File.ReadAllText(path); }
+        try { text = DownloadFileOps.ReadText(DownloadPaths.DownloadFolder, path); }
         catch (Exception ex)
         {
             StatusText.Text = "Tidak bisa membaca berkas: " + ex.Message;
@@ -4275,7 +4344,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                File.WriteAllText(path, editor.Text);
+                DownloadFileOps.SaveText(DownloadPaths.DownloadFolder, path, text, editor.Text);
                 StatusText.Text = Path.GetFileName(path) + " disimpan.";
                 win.Close();
                 RefreshMyFiles();
@@ -4405,8 +4474,7 @@ public partial class MainWindow : Window
         List<FileInfo> files;
         try
         {
-            files = new DirectoryInfo(root)
-                .EnumerateFiles("*", SearchOption.AllDirectories)
+            files = DownloadFileOps.WalkFiles(root)
                 .OrderByDescending(f => f.Length)
                 .Take(20).ToList();
         }
@@ -4428,8 +4496,7 @@ public partial class MainWindow : Window
             var result = new List<string>();
             try
             {
-                var bySize = new DirectoryInfo(root)
-                    .EnumerateFiles("*", SearchOption.AllDirectories)
+                var bySize = DownloadFileOps.WalkFiles(root)
                     .Where(f => f.Length > 0)
                     .GroupBy(f => f.Length)
                     .Where(g => g.Count() > 1);

@@ -64,7 +64,7 @@ public sealed class ProxyWindow : Window
         var profileBtns = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         var saveProfileBtn = new Button { Content = "Simpan proxy saat ini ke daftar", Padding = new Thickness(10, 4, 10, 4) };
         var applyProfileBtn = new Button { Content = "Pakai profil", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 0, 0) };
-        var directBtn = new Button { Content = "Langsung (tanpa proxy)", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 0, 0) };
+        var directBtn = new Button { Content = "Tanpa proxy MJR", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 0, 0) };
         var deleteProfileBtn = new Button { Content = "Hapus profil", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(6, 0, 0, 0) };
         profileBtns.Children.Add(saveProfileBtn);
         profileBtns.Children.Add(applyProfileBtn);
@@ -81,6 +81,8 @@ public sealed class ProxyWindow : Window
                 status.Text = "Port harus angka 1–65535.";
                 return;
             }
+            if (enableCheck.IsChecked == true && !ProxyProfile.IsValid(hostBox.Text.Trim(), port, (ProxyType)typeBox.SelectedIndex))
+            { status.Text = "Host proxy tidak valid."; return; }
             var s = MjrSettings.Load();
             s.Proxy.Enabled = enableCheck.IsChecked == true;
             s.Proxy.Host = hostBox.Text.Trim();
@@ -95,35 +97,35 @@ public sealed class ProxyWindow : Window
         root.Children.Add(saveBtn);
         saveProfileBtn.Click += (_, _) =>
         {
-            if (!int.TryParse(portBox.Text.Trim(), out var port) || port <= 0 || port > 65535 || hostBox.Text.Trim().Length == 0)
+            if (!int.TryParse(portBox.Text.Trim(), out var port) || !ProxyProfile.IsValid(hostBox.Text.Trim(), port, (ProxyType)typeBox.SelectedIndex))
             { status.Text = "Isi host + port valid dulu untuk disimpan ke daftar."; return; }
             var s = MjrSettings.Load();
             var host = hostBox.Text.Trim();
-            s.ProxyProfiles.RemoveAll(p => p.Host == host && p.Port == port);
+            s.ProxyProfiles.RemoveAll(p => p.Matches(host, port, (ProxyType)typeBox.SelectedIndex));
             s.ProxyProfiles.Add(new ProxyProfile { Name = host, Host = host, Port = port, Type = (ProxyType)typeBox.SelectedIndex });
             s.Save(); RefreshProfiles();
             status.Text = "Profil " + host + ":" + port + " tersimpan di daftar.";
         };
         applyProfileBtn.Click += (_, _) =>
         {
-            if (profileList.SelectedItem is not ProxyProfile p) { status.Text = "Pilih profil dulu."; return; }
+            if (profileList.SelectedItem is not ProxyProfile p || !ProxyProfile.IsValid(p.Host, p.Port, p.Type)) { status.Text = "Pilih profil yang valid."; return; }
             var s = MjrSettings.Load();
             s.Proxy.Enabled = true; s.Proxy.Host = p.Host; s.Proxy.Port = p.Port; s.Proxy.Type = p.Type;
             s.Save();
             enableCheck.IsChecked = true; hostBox.Text = p.Host; portBox.Text = p.Port.ToString(); typeBox.SelectedIndex = (int)p.Type;
-            status.Text = "Profil " + p.Name + " aktif — berlaku setelah restart aplikasi.";
+            status.Text = "Profil " + p.Name + " tersimpan — berlaku setelah restart aplikasi.";
         };
         directBtn.Click += (_, _) =>
         {
             var s = MjrSettings.Load(); s.Proxy.Enabled = false; s.Save();
             enableCheck.IsChecked = false;
-            status.Text = "Langsung tanpa proxy — berlaku setelah restart aplikasi.";
+            status.Text = "Proxy MJR mati — berlaku setelah restart aplikasi (proxy sistem tetap berlaku).";
         };
         deleteProfileBtn.Click += (_, _) =>
         {
             if (profileList.SelectedItem is not ProxyProfile p) { status.Text = "Pilih profil dulu."; return; }
             var s = MjrSettings.Load();
-            s.ProxyProfiles.RemoveAll(x => x.Host == p.Host && x.Port == p.Port);
+            s.ProxyProfiles.RemoveAll(x => x.Matches(p.Host, p.Port, p.Type));
             s.Save(); RefreshProfiles();
             status.Text = "Profil " + p.Name + " dihapus.";
         };

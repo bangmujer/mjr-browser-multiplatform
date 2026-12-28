@@ -34,7 +34,15 @@ class HistoryFragment : Fragment() {
     private lateinit var filesRoot: File
     private var filesDir: File? = null
     private var filesQuery = ""
+    private lateinit var fileActions: MyFilesActions
+    private var importTarget: File? = null
+    private val importFilesLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val target = importTarget ?: return@registerForActivityResult
+        if (isAdded && uris.isNotEmpty()) fileActions.importFiles(target, uris)
+        importTarget = null
+    }
     private var filesSort = 0 // 0 terbaru, 1 nama, 2 ukuran
+    private val packageIconExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -46,7 +54,8 @@ class HistoryFragment : Fragment() {
         fileSortSpinner = view.findViewById(R.id.fileSortSpinner)
         fileUpButton = view.findViewById(R.id.fileUpButton)
         filePathText = view.findViewById(R.id.filePathText)
-        filesRoot = (requireActivity() as MainActivity).downloadManager.downloadDir
+        filesRoot = (requireActivity() as MainActivity).downloadManager.downloadDir.canonicalFile
+        fileActions = MyFilesActions(requireContext(), filesRoot) { refreshFiles() }
         filesDir = filesRoot
         view.findViewById<Button>(R.id.openFolderButton).setOnClickListener {
             openFolder()
@@ -54,6 +63,17 @@ class HistoryFragment : Fragment() {
         view.findViewById<Button>(R.id.clearHistoryButton).setOnClickListener {
             HistoryStore.clear(requireContext())
             refresh()
+        }
+        view.findViewById<Button>(R.id.fileActionsButton).setOnClickListener {
+            fileActions.showFolderTools(filesDir ?: filesRoot, { file ->
+                if (file.isDirectory) { filesDir = file; refreshFiles() } else openFile(file)
+            }, {
+                importTarget = filesDir ?: filesRoot
+                importFilesLauncher.launch(arrayOf("*/*"))
+            })
+        }
+        view.findViewById<Button>(R.id.browserSyncButton).setOnClickListener {
+            SyncSettingsDialog.show(requireActivity())
         }
         fileSearchInput.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) { filesQuery = s.toString().trim(); refreshFiles() }
@@ -81,6 +101,11 @@ class HistoryFragment : Fragment() {
         }
         refresh()
         return view
+    }
+
+    override fun onDestroy() {
+        packageIconExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -125,12 +150,12 @@ class HistoryFragment : Fragment() {
         filesContainer.removeAllViews()
         val root = filesRoot
         var dir = filesDir ?: root
-        if (!dir.absolutePath.startsWith(root.absolutePath)) dir = root
+        if (dir != root && !fileActions.visible(dir)) dir = root
         filesDir = dir
         filePathText.text = if (dir == root) "Folder unduhan"
             else dir.absolutePath.removePrefix(root.absolutePath).trimStart('/').replace('/', '/')
         fileUpButton.isEnabled = dir != root
-        var items = (dir.listFiles()?.toList() ?: emptyList())
+        var items = (dir.listFiles()?.toList() ?: emptyList()).filter(fileActions::visible)
         if (filesQuery.isNotEmpty()) {
             val q = filesQuery.lowercase()
             items = items.filter { it.name.lowercase().contains(q) }
@@ -150,10 +175,27 @@ class HistoryFragment : Fragment() {
         }
         for (file in items) {
             val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(TextView(ctx).apply {
+            val nameView = TextView(ctx).apply {
                 text = (if (file.isDirectory) "📁 " else "📄 ") + file.name +
                     (if (file.isDirectory) " • Folder" else " • ${DownloadEngine.formatBytes(file.length())}")
-            })
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            row.addView(nameView)
+            if (file.isFile && file.extension.lowercase() in setOf("apk", "ipa")) {
+                val appContext = ctx.applicationContext
+                packageIconExecutor.execute {
+                    val icon = PackageIcons.load(appContext, file) ?: return@execute
+                    activity?.runOnUiThread {
+                        if (!isAdded || nameView.parent != row || row.parent != filesContainer) return@runOnUiThread
+                        val pixels = (32 * resources.displayMetrics.density).toInt()
+                        val drawable = android.graphics.drawable.BitmapDrawable(resources, icon)
+                        drawable.setBounds(0, 0, pixels, pixels)
+                        nameView.setCompoundDrawables(drawable, null, null, null)
+                        nameView.compoundDrawablePadding = pixels / 4
+                        nameView.text = file.name + " • ${DownloadEngine.formatBytes(file.length())}"
+                    }
+                }
+            }
             if (file.isDirectory) {
                 row.addView(Button(ctx).apply {
                     text = "Buka"
@@ -170,25 +212,11 @@ class HistoryFragment : Fragment() {
                 })
             }
             row.addView(Button(ctx).apply {
-                text = "Hapus"
-                setOnClickListener { deleteFile(file) }
+                text = if (fileActions.favorite(file)) "★ ⋮" else "⋮"
+                setOnClickListener { fileActions.show(file) }
             })
             filesContainer.addView(row)
         }
-    }
-
-    private fun deleteFile(file: File) {
-        AlertDialog.Builder(requireContext())
-            .setTitle("Hapus file?")
-            .setMessage("Hapus ${file.name}?")
-            .setPositiveButton("Hapus") { _, _ ->
-                try {
-                    if (file.isDirectory) file.deleteRecursively() else file.delete()
-                } catch (e: Exception) { }
-                refreshFiles()
-            }
-            .setNegativeButton("Batal", null)
-            .show()
     }
 
     private fun shareFile(file: File) {

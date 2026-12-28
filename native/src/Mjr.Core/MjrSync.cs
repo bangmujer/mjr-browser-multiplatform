@@ -74,6 +74,7 @@ public static class MjrSync
 
     public static string DecryptBlob(byte[] blob, string passphrase)
     {
+        if (blob.Length < 44) throw new InvalidDataException("Payload sync rusak.");
         var salt = blob[..16];
         var key = Rfc2898DeriveBytes.Pbkdf2(passphrase, salt, 210_000,
             HashAlgorithmName.SHA256, 32);
@@ -84,9 +85,18 @@ public static class MjrSync
     /// <summary>Client API Worker produksi (mjr-sync.bangmujer20.workers.dev):
     /// POST /pair, GET/PUT /sync/:collection body biner,
     /// Authorization Bearer, X-MJR-Base-Version, konflik 409.</summary>
-    public sealed class Client
+    public sealed class Client : IDisposable
     {
-        private readonly HttpClient _http = new();
+        private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false });
+        public void Dispose() => _http.Dispose();
+        public static string ValidateEndpoint(string endpoint)
+        {
+            var result = endpoint.Trim().TrimEnd('/');
+            if (!Uri.TryCreate(result, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps
+                || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+                throw new ArgumentException("Endpoint sync harus URL HTTPS tanpa kredensial, query atau fragment.");
+            return result;
+        }
         public required string Endpoint { get; init; }
         public string Token { get; set; } = "";
         public required string Passphrase { get; init; }
@@ -95,7 +105,7 @@ public static class MjrSync
             string deviceName, CancellationToken ct = default)
         {
             using var resp = await _http.PostAsync(
-                Endpoint.TrimEnd('/') + "/pair",
+                ValidateEndpoint(Endpoint) + "/pair",
                 new StringContent(JsonSerializer.Serialize(
                     new { deviceName }), Encoding.UTF8, "application/json"), ct);
             resp.EnsureSuccessStatusCode();
@@ -109,11 +119,12 @@ public static class MjrSync
         private HttpRequestMessage Req(HttpMethod method, string path)
         {
             var r = new HttpRequestMessage(method,
-                Endpoint.TrimEnd('/') + path);
+                ValidateEndpoint(Endpoint) + path);
             r.Headers.Add("Authorization", "Bearer " + Token);
             return r;
         }
 
+        public long LastPushedVersion { get; private set; }
         /// <summary>Push; false = konflik 409 (tarik dulu lalu gabung).</summary>
         public async Task<bool> PushAsync(string collection,
             string plaintextJson, long baseVersion,
@@ -123,10 +134,23 @@ public static class MjrSync
             req.Headers.Add("X-MJR-Base-Version", baseVersion.ToString());
             req.Content = new ByteArrayContent(
                 EncryptBlob(plaintextJson, Passphrase));
+            req.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
             using var resp = await _http.SendAsync(req, ct);
             if (resp.StatusCode == System.Net.HttpStatusCode.Conflict)
                 return false;
             resp.EnsureSuccessStatusCode();
+            LastPushedVersion = 0;
+            if (resp.Headers.TryGetValues("X-MJR-Version", out var values) && long.TryParse(values.FirstOrDefault(), out var header))
+                LastPushedVersion = header;
+            else
+            {
+                try
+                {
+                    using var response = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                    if (response.RootElement.TryGetProperty("version", out var v) && v.TryGetInt64(out var parsed)) LastPushedVersion = parsed;
+                }
+                catch (JsonException) { /* Version unknown: do not infer it. */ }
+            }
             return true;
         }
 

@@ -11,6 +11,7 @@ import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Spinner
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
@@ -31,6 +32,11 @@ class AiFragment : Fragment() {
     private lateinit var settings: MjrSettings
     private var sessions: MutableList<AiSession> = mutableListOf()
     private var current: AiSession? = null
+    private lateinit var projects: AiProjects
+    private var projectFilter: String? = null // null = all; "" = unassigned
+    private fun filteredSessions() = sessions.filter {
+        projectFilter == null || (projects.projectFor(it.id) ?: "") == projectFilter
+    }
     private var attachment: AiAttachment? = null
     /** Teks lampiran video/ZIP (v0.6.0): transkrip video / isi teks ZIP, dikirim bersama pesan. */
     private var attachmentText: String? = null
@@ -114,14 +120,16 @@ class AiFragment : Fragment() {
         _binding = FragmentAiBinding.inflate(inflater, container, false)
         settings = MjrSettings(requireContext())
         sessions = AiSessionStore.load(requireContext())
+        projects = AiProjects(requireContext())
         current = sessions.firstOrNull() ?: newSession(add = true)
         refreshSessionSpinner()
         renderMessages()
 
         binding.sessionSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>, view: View?, pos: Int, id: Long) {
-                if (pos < 0 || pos >= sessions.size) return
-                current = sessions[pos]
+                val visible = filteredSessions()
+                if (pos < 0 || pos >= visible.size) return
+                current = visible[pos]
                 renderMessages()
             }
             override fun onNothingSelected(parent: AdapterView<*>) {}
@@ -135,12 +143,16 @@ class AiFragment : Fragment() {
         binding.deleteSessionButton.setOnClickListener {
             val s = current ?: return@setOnClickListener
             sessions.removeAll { it.id == s.id }
-            current = sessions.firstOrNull()
+            projects.move(s.id, null)
+            current = filteredSessions().firstOrNull()
             refreshSessionSpinner()
             renderMessages()
             executor.execute { AiSessionStore.save(requireContext(), sessions) }
         }
         binding.aiSettingsButton.setOnClickListener { showSettings() }
+        binding.aiModelButton.setOnClickListener { showSettings() }
+        binding.aiProjectsButton.setOnClickListener { showProjects() }
+        binding.aiImageButton.setOnClickListener { showImageDialog() }
         binding.attachButton.setOnClickListener { pickFile.launch("*/*") }
         binding.clearAttachmentButton.setOnClickListener {
             attachment = null
@@ -163,31 +175,168 @@ class AiFragment : Fragment() {
 
     private fun newSession(add: Boolean): AiSession {
         val s = AiSession(
-            id = System.currentTimeMillis().toString(),
+            id = java.util.UUID.randomUUID().toString(),
             title = "Percakapan baru"
         )
-        if (add) sessions.add(0, s)
+        if (add) {
+            sessions.add(0, s)
+            projectFilter?.takeIf { it.isNotEmpty() }?.let { projects.move(s.id, it) }
+        }
         return s
     }
 
     private fun refreshSessionSpinner() {
         val adapter = ArrayAdapter(
             requireContext(), android.R.layout.simple_spinner_item,
-            sessions.map { it.title })
+            filteredSessions().map { it.title })
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         binding.sessionSpinner.adapter = adapter
-        binding.sessionSpinner.setSelection(if (current == null) -1 else sessions.indexOf(current))
+        binding.sessionSpinner.setSelection(if (current == null) -1 else filteredSessions().indexOf(current))
+    }
+
+    private fun showProjects() {
+        val ctx = requireContext()
+        fun refresh() {
+            if (current == null || filteredSessions().none { it.id == current?.id }) current = filteredSessions().firstOrNull()
+            refreshSessionSpinner()
+            renderMessages()
+        }
+        fun nameDialog(title: String, initial: String = "", action: (String) -> Unit) {
+            val input = EditText(ctx).apply { setText(initial); hint = "Nama proyek" }
+            AlertDialog.Builder(ctx).setTitle(title).setView(input)
+                .setPositiveButton("Simpan") { _, _ ->
+                    val name = input.text.toString().trim()
+                    if (name.isNotBlank()) {
+                        runCatching { action(name) }.onFailure {
+                            Toast.makeText(ctx, "Gagal menyimpan proyek.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.setNegativeButton("Batal", null).show()
+        }
+        val items = listOf("Semua sesi", "Tanpa proyek") + projects.projects.map { it.name } +
+            listOf("+ Proyek baru", "Kelola proyek", "Pindahkan sesi aktif")
+        AlertDialog.Builder(ctx).setTitle("Proyek AI").setItems(items.toTypedArray()) { _, which ->
+            when {
+                which == 0 -> { projectFilter = null; refresh() }
+                which == 1 -> { projectFilter = ""; refresh() }
+                which < 2 + projects.projects.size -> {
+                    projectFilter = projects.projects[which - 2].id; refresh()
+                }
+                which == 2 + projects.projects.size -> nameDialog("Proyek baru") {
+                    projectFilter = projects.create(it).id; refresh()
+                }
+                which == 3 + projects.projects.size -> {
+                    val list = projects.projects.toList()
+                    AlertDialog.Builder(ctx).setTitle("Kelola proyek").setItems(list.map { it.name }.toTypedArray()) { _, i ->
+                        val p = list[i]
+                        AlertDialog.Builder(ctx).setTitle(p.name).setItems(arrayOf("Ubah nama", "Hapus proyek (chat tetap ada)")) { _, j ->
+                            if (j == 0) nameDialog("Ubah nama", p.name) { projects.rename(p.id, it); refresh() }
+                            else AlertDialog.Builder(ctx).setTitle("Hapus proyek?").setMessage("Sesi chat tetap tersimpan.")
+                                .setPositiveButton("Hapus") { _, _ ->
+                                    projects.delete(p.id); if (projectFilter == p.id) projectFilter = null; refresh()
+                                }.setNegativeButton("Batal", null).show()
+                        }.show()
+                    }.setNegativeButton("Tutup", null).show()
+                }
+                else -> {
+                    val session = current ?: return@setItems
+                    val list = projects.projects.toList()
+                    AlertDialog.Builder(ctx).setTitle("Pindahkan sesi").setItems((listOf("Tanpa proyek") + list.map { it.name }).toTypedArray()) { _, i ->
+                        projects.move(session.id, if (i == 0) null else list[i - 1].id); refresh()
+                    }.setNegativeButton("Batal", null).show()
+                }
+            }
+        }.setNegativeButton("Tutup", null).show()
+    }
+
+    private fun showImageDialog() {
+        val ctx = requireContext()
+        val provider = AiProvider.fromDisplayName(settings.aiProvider)
+        if (!provider.isOpenAiShape || !AiClient(ctx).configured) {
+            Toast.makeText(ctx, "Pilih provider OpenAI-compatible dan isi API key dulu.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val panel = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 16, 32, 16) }
+        val prompt = EditText(ctx).apply { hint = "Deskripsikan gambar"; minLines = 2 }
+        val model = EditText(ctx).apply { setText(AiImageClient.defaultModel); hint = "Model gambar" }
+        val sizes = Spinner(ctx).apply { adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item, AiImageClient.sizes) }
+        val preview = android.widget.ImageView(ctx).apply { adjustViewBounds = true; maxHeight = 480 }
+        val status = TextView(ctx)
+        panel.addView(prompt); panel.addView(model); panel.addView(sizes); panel.addView(status); panel.addView(preview)
+        val dialog = AlertDialog.Builder(ctx).setTitle("Buat gambar · ${provider.displayName}")
+            .setView(android.widget.ScrollView(ctx).apply { addView(panel) })
+            .setPositiveButton("Buat & simpan", null).setNegativeButton("Tutup", null).create()
+        dialog.setOnShowListener {
+            val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            button.setOnClickListener {
+                val text = prompt.text.toString().trim(); val modelId = model.text.toString().trim()
+                if (text.isBlank() || modelId.isBlank()) { status.text = "Isi prompt dan model."; return@setOnClickListener }
+                val size = AiImageClient.sizes[sizes.selectedItemPosition]
+                val appContext = ctx.applicationContext
+                val folder = (activity as? MainActivity)?.downloadManager?.downloadDir ?: return@setOnClickListener
+                button.isEnabled = false; status.text = "Membuat gambar…"
+                executor.execute {
+                    val result = runCatching {
+                        val bytes = AiImageClient.generate(appContext, text, modelId, size)
+                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        require(bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) { "Ukuran gambar tidak didukung." }
+                        val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            ?: error("Respons bukan gambar yang dapat dibaca.")
+                        val path = java.io.File(folder, "AI-${java.util.UUID.randomUUID()}.png")
+                        path.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+                        path to bitmap
+                    }
+                    activity?.runOnUiThread {
+                        if (dialog.isShowing) {
+                            result.onSuccess { (file, bitmap) -> preview.setImageBitmap(bitmap); status.text = "Tersimpan: ${file.name}" }
+                                .onFailure { status.text = "Gagal: ${it.message}" }
+                            button.isEnabled = true
+                        }
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun renderMessages() {
+        if (_binding == null || !isAdded) return
         val container = binding.messagesContainer
         container.removeAllViews()
+        val provider = AiProvider.fromDisplayName(settings.aiProvider)
+        val model = settings.aiModelFor(provider).ifBlank { "Model bawaan" }
+        binding.aiModelButton.text = "${provider.displayName} · $model"
         val messages = current?.messages ?: emptyList()
         if (messages.isEmpty()) {
-            val t = TextView(requireContext())
-            t.text = "Tanya apa saja.\nLampirkan 1 foto/file per pertanyaan."
-            t.setTextColor(0xFF888888.toInt())
-            container.addView(t)
+            val ctx = requireContext()
+            val density = resources.displayMetrics.density
+            fun dp(n: Int) = (n * density).toInt()
+            val title = TextView(ctx).apply {
+                text = "Halo, mau dibantu apa?"
+                textSize = 30f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(24), 0, dp(8))
+            }
+            container.addView(title)
+            container.addView(TextView(ctx).apply {
+                text = if (AiClient(ctx).configured) "Tanya apa saja, atau mulai dari saran ini."
+                    else "Isi kunci API dan pilih model di Pengaturan."
+                setPadding(0, 0, 0, dp(12))
+            })
+            val prompts = listOf("Cara unduh file?", "Cek file saya", "Unduh dari medsos", "Optimasi kecepatan")
+            for (prompt in prompts) {
+                container.addView(android.widget.Button(ctx).apply {
+                    text = "$prompt  ›"
+                    isAllCaps = false
+                    gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+                    setOnClickListener {
+                        binding.aiInput.setText(prompt)
+                        binding.aiInput.requestFocus()
+                        binding.aiInput.setSelection(prompt.length)
+                    }
+                })
+            }
             return
         }
         for (m in messages) {
@@ -430,6 +579,7 @@ class AiFragment : Fragment() {
         }
 
         override fun getCookies(): String {
+            if (browser()?.isPrivateActive() == true) return "Cookie tab samaran tidak diekspor."
             val url = browser()?.currentUrl ?: ""
             if (url.isEmpty()) return "Tab aktif belum memuat halaman."
             val raw = try {
@@ -611,6 +761,7 @@ class AiFragment : Fragment() {
                 val key = keyInput.text.toString().trim()
                 if (key.isNotEmpty()) SecretStore.set(provider.secretKey, key) else SecretStore.delete(provider.secretKey)
                 Toast.makeText(ctx, "Pengaturan AI disimpan (${provider.displayName}).", Toast.LENGTH_SHORT).show()
+                renderMessages()
             }
             .setNeutralButton("Muat daftar model") { _, _ ->
                 val provider = selectedProvider()
@@ -631,6 +782,7 @@ class AiFragment : Fragment() {
                                 .setItems(choices.toTypedArray()) { _, which ->
                                     modelInput.setText(choices[which])
                                     settings.setAiModelFor(provider, choices[which])
+                                    renderMessages()
                                     Toast.makeText(ctx, "Model: " + choices[which], Toast.LENGTH_SHORT).show()
                                 }
                                 .show()

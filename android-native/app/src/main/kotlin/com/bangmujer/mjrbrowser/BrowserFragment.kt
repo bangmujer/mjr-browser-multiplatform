@@ -48,6 +48,80 @@ class BrowserFragment : Fragment() {
 
     private var _binding: FragmentBrowserBinding? = null
     private val binding get() = _binding!!
+    private var privateView: WebView? = null
+    private var privateProfileName: String? = null
+    private val activeWebView: WebView get() = activeWebViewOrNull()!!
+    private fun activeWebViewOrNull(): WebView? = _binding?.let {
+        if (activeTab?.isIncognito == true) privateView else it.webView
+    }
+    fun isPrivateActive(): Boolean = activeTab?.isIncognito == true
+    private fun privateSupported(): Boolean = runCatching {
+        androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)
+    }.getOrDefault(false)
+    private fun sweepPrivateProfiles() {
+        if (!privateSupported()) return
+        runCatching {
+            val store = androidx.webkit.ProfileStore.getInstance()
+            store.getAllProfileNames().filter { it.startsWith("mjr-private-") }.forEach { name ->
+                runCatching { store.deleteProfile(name) }
+            }
+        }
+    }
+    private fun ensurePrivateView(): Boolean {
+        if (privateView != null) return true
+        if (!privateSupported()) {
+            Toast.makeText(requireContext(), "WebView ini tidak mendukung samaran terisolasi. Perbarui Android System WebView.", Toast.LENGTH_LONG).show()
+            return false
+        }
+        val view = WebView(requireContext())
+        val name = "mjr-private-" + UUID.randomUUID()
+        return try {
+            androidx.webkit.WebViewCompat.setProfile(view, name) // before any other WebView operation
+            privateView = view
+            privateProfileName = name
+            configureWebView(view, true)
+            true
+        } catch (e: Exception) {
+            privateView = null; privateProfileName = null
+            view.destroy()
+            runCatching { androidx.webkit.ProfileStore.getInstance().deleteProfile(name) }
+            Toast.makeText(requireContext(), "Profil samaran gagal dibuat.", Toast.LENGTH_LONG).show()
+            false
+        }
+    }
+    private fun mountActiveWebView() {
+        val target = activeWebView
+        val parent = binding.refreshLayout
+        val other = if (target === binding.webView) privateView else binding.webView
+        if (other != null && other.parent === parent) {
+            other.stopLoading(); other.onPause()
+            parent.removeView(other)
+        }
+        if (target.parent !== parent) {
+            (target.parent as? ViewGroup)?.removeView(target)
+            parent.addView(target, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        target.onResume()
+    }
+    private fun destroyPrivateProfile() {
+        privateView?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            it.stopLoading(); it.destroy()
+        }
+        privateView = null
+        val name = privateProfileName
+        privateProfileName = null
+        if (name != null) runCatching {
+            val store = androidx.webkit.ProfileStore.getInstance()
+            if (!store.deleteProfile(name)) {
+                // If Chromium has not released the WebView yet, retry after destruction.
+                android.os.Handler(Looper.getMainLooper()).postDelayed({
+                    runCatching { store.deleteProfile(name) }
+                }, 1000)
+            }
+        }
+    }
+
     private var lastMediaJson: String? = null
     // Batch E Tahap E1: alur baca meter (bridge + konfirmasi). Null
     // sampai dibuat di onCreateView; tidak mengubah tab/tab lain.
@@ -127,7 +201,72 @@ class BrowserFragment : Fragment() {
                 showNextBreakpoint()
             }
         }
-        val webView: WebView = binding.webView
+        sweepPrivateProfiles()
+        configureWebView(binding.webView, false)
+        binding.goButton.setOnClickListener { navigate() }
+        binding.bookmarkButton.setOnClickListener { addBookmark() }
+        binding.readingListButton.setOnClickListener { showReadingListDialog() }
+        binding.printButton.setOnClickListener { printPage() }
+        binding.downloadButton.setOnClickListener { downloadLastMedia() }
+        binding.autofillButton.setOnClickListener { autofillForCurrentHost() }
+        binding.forensicsButton.setOnClickListener {
+            (requireActivity() as MainActivity).showForensics()
+        }
+        binding.readerButton.setOnClickListener { showReaderMode() }
+        binding.translateButton.setOnClickListener { translatePage() }
+        binding.siteSettingsButton.setOnClickListener { showSiteSettings() }
+        binding.findButton.setOnClickListener { showFindBar() }
+        binding.tabsButton.setOnClickListener { showTabSwitcher() }
+        binding.menuButton.setOnClickListener { showPagedMenu() }
+        binding.findNextButton.setOnClickListener { findNext() }
+        binding.findPrevButton.setOnClickListener { findPrev() }
+        binding.findCloseButton.setOnClickListener { hideFindBar() }
+        binding.findInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(editable: android.text.Editable?) {
+                findText = editable?.toString() ?: ""
+                if (findText.isEmpty()) {
+                    activeWebView.clearMatches()
+                    binding.findCount.text = "0/0"
+                } else {
+                    activeWebView.findAllAsync(findText)
+                }
+            }
+        })
+        binding.findInput.setOnEditorActionListener { _, _, _ -> findNext(); true }
+        binding.backButton.setOnClickListener { if (activeWebView.canGoBack()) activeWebView.goBack() }
+        binding.forwardButton.setOnClickListener { if (activeWebView.canGoForward()) activeWebView.goForward() }
+        // --- Gestur (v0.8.2, parity iOS) ---
+        // Tombol reload: klik = reload, tahan = hard reload (tanpa cache).
+        binding.reloadButton.setOnClickListener { activeWebView.reload() }
+        binding.reloadButton.setOnLongClickListener { hardReload(); true }
+        // Tahan tombol back = daftar riwayat mundur (ala iOS long-press back).
+        binding.backButton.setOnLongClickListener { showBackHistory(); true }
+        // Tarik refresh: SwipeRefreshLayout membungkus WebView di layout.
+        binding.refreshLayout?.let { swipe ->
+            swipe.isEnabled = MjrSettings(requireContext()).gesturesEnabled
+            swipe.setOnRefreshListener { activeWebView.reload() }
+        }
+        setupPillSwipe()
+        setupBackPressed()
+        binding.addressBar.setOnEditorActionListener { _, _, _ -> navigate(); true }
+        if (tabs.isEmpty()) {
+            // Batch C: pulihkan tab tersimpan (bukan incognito) bila ada;
+            // tanpa file tersimpan, perilaku lama: satu tab halaman awal.
+            if (!restorePersistedTabs()) {
+                val tab = BrowserTab(UUID.randomUUID().toString(), "Tab baru", "", null, isStartPage = true)
+                tabs.add(tab)
+                activeTab = tab
+                showStartPage(true)
+            }
+        }
+        refreshTabsButton()
+        return binding.root
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView(webView: WebView, privateMode: Boolean) {
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.mediaPlaybackRequiresUserGesture = false
@@ -140,7 +279,8 @@ class BrowserFragment : Fragment() {
         // Ronde 2 F6b: cookie pihak ketiga hanya ditolak dalam mode
         // Ketat; Standar mengembalikan default platform (diterima).
         try {
-            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(
+            (if (privateMode) androidx.webkit.WebViewCompat.getProfile(webView).cookieManager
+                else android.webkit.CookieManager.getInstance()).setAcceptThirdPartyCookies(
                 webView, !MjrSettings(requireContext()).trackingProtectionStrict
             )
         } catch (_: Exception) { }
@@ -150,23 +290,25 @@ class BrowserFragment : Fragment() {
         // sama diteruskan ke prelude injeksi + bridge meter.
         val bridgeNonce = MjrJsBridge.attach(
             webView,
-            onLog = { msg -> ForensicStore.recordFromJson(msg, activeTabId()) },
+            onLog = { msg -> if (!privateMode && activeWebViewOrNull() === webView) ForensicStore.recordFromJson(msg, activeTabId()) },
             onMedia = { json ->
-                lastMediaJson = json
-                binding.addressBar.hint = "Media: $json"
+                if (activeWebViewOrNull() === webView) {
+                    lastMediaJson = json
+                    binding.addressBar.hint = "Media: $json"
+                }
             },
             onShare = { json ->
-                binding.addressBar.hint = "Share Terabox: $json"
+                if (activeWebViewOrNull() === webView) binding.addressBar.hint = "Share Terabox: $json"
             },
             onDevTools = { json ->
-                DevToolsStore.recordFromJson(activeTabId(), json)
+                if (!privateMode && activeWebViewOrNull() === webView) DevToolsStore.recordFromJson(activeTabId(), json)
             }
         )
         // Batch E Tahap E1: bridge baca meter — dipasang/dilepas per
         // halaman oleh syncBridgeForUrl (hanya host inspeksi). Isi
         // form HANYA lewat __mjrMeterFill setelah konfirmasi, batal
         // lewat __mjrMeterDone; AVG tidak pernah dikirim ke form.
-        meterOcrFlow = MeterOcrFlow(
+        if (!privateMode) meterOcrFlow = MeterOcrFlow(
             requireContext(),
             bridgeNonce = bridgeNonce,
             onFill = { req, values ->
@@ -183,6 +325,7 @@ class BrowserFragment : Fragment() {
         // terinjeksikan tapi tidak aktif (flag tidak disetel).
         val trackingStrict = MjrSettings(requireContext()).trackingProtectionStrict
         val enabledBuiltinFiles = userscripts.enabledBuiltinFiles().toMutableSet()
+        if (privateMode) enabledBuiltinFiles.removeAll { it.contains("forensic", true) || it.contains("devtools", true) || it.contains("meter", true) }
         if (TrackingProtection.adblockInjected("adblock.js" in enabledBuiltinFiles, trackingStrict)) {
             enabledBuiltinFiles.add("adblock.js")
         }
@@ -190,13 +333,14 @@ class BrowserFragment : Fragment() {
             MjrJsBridge.buildInjectionScript(
                 requireContext(),
                 enabledFiles = enabledBuiltinFiles,
-                customScripts = userscripts.enabledCustomSources(),
+                customScripts = if (privateMode) emptyList() else userscripts.enabledCustomSources(),
                 bridgeNonce = bridgeNonce
             )
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView, request: WebResourceRequest
             ): Boolean {
+                if (activeWebViewOrNull() !== view) return false
                 // Ronde 2 F6a: HTTPS-Only hanya untuk navigasi frame
                 // utama; subresource + skema non-http tidak disentuh.
                 if (request.isForMainFrame) {
@@ -242,14 +386,16 @@ class BrowserFragment : Fragment() {
                 // Navigasi baru menggantikan kegagalan sebelumnya (pola iOS:
                 // navigateSelected menghapus loadErrorCode/httpErrorCode) —
                 // sheet lama ditutup supaya tidak menutupi muat yang baru.
+                if (activeWebViewOrNull() !== view) return
                 dismissPageErrorSheet()
-                ForensicStore.setHost(url)
+                if (!privateMode) ForensicStore.setHost(url)
                 // Batch E: lepas bridge meter saat meninggalkan halaman
                 // inspeksi, supaya tidak menempel di halaman lain.
-                meterOcrFlow?.syncBridgeForUrl(view, url)
+                if (!privateMode) meterOcrFlow?.syncBridgeForUrl(view, url)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                if (activeWebViewOrNull() !== view || activeTab?.isIncognito != privateMode || activeTab?.isStartPage == true) return
                 binding.addressBar.setText(url)
                 binding.progressBar.visibility = View.GONE
                 activeTab?.let {
@@ -265,12 +411,12 @@ class BrowserFragment : Fragment() {
                 // (incognito tetap tanpa cache) + hentikan indikator tarik refresh.
                 if (hardReloadPending) {
                     hardReloadPending = false
-                    binding.webView.settings.cacheMode =
-                        if (activeTab?.isIncognito == true) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+                    activeWebView.settings.cacheMode =
+                        WebSettings.LOAD_DEFAULT
                 }
                 binding.refreshLayout?.isRefreshing = false
                 backPressedCallback?.isEnabled =
-                    binding.webView.visibility == View.VISIBLE && binding.webView.canGoBack()
+                    activeWebView.visibility == View.VISIBLE && activeWebView.canGoBack()
                 // v0.7.0: terapkan pengaturan situs untuk host ini.
                 applySiteSettingsFor(url)
                 // v0.7.0: terapkan zoom per situs + perbaikan viewport pinch-zoom
@@ -281,11 +427,11 @@ class BrowserFragment : Fragment() {
                     BrowserHistoryStore.add(requireContext(), tab.title, url)
                 }
                 // v0.7.0 Batch D: push aturan intercept ke halaman.
-                evalPageJsAsync(interceptRules.buildPushScript())
+                if (!privateMode) evalPageJsAsync(interceptRules.buildPushScript())
                 // Batch E: pasang bridge meter SEBELUM injeksi skrip,
                 // supaya auto-normal.js melihat window.MjrMeterOCR di
                 // halaman inspeksi (di halaman lain bridge dilepas).
-                meterOcrFlow?.syncBridgeForUrl(view, url)
+                if (!privateMode) meterOcrFlow?.syncBridgeForUrl(view, url)
                 // Konteks JS dibuat ulang tiap navigasi — injeksikan lagi.
                 // Skrip menjaga diri dengan flag window.__mjr* per halaman.
                 try {
@@ -311,7 +457,7 @@ class BrowserFragment : Fragment() {
                 // menyembunyikan kegagalan asli lintas-situs/redirect;
                 // isForMainFrame di Android sudah menjamin kegagalan ini
                 // milik halaman utama itu sendiri.
-                if (!request.isForMainFrame) return
+                if (activeWebViewOrNull() !== view || !request.isForMainFrame) return
                 val failingUrl = request.url.toString()
                 if (!isHttpUrl(failingUrl)) return
                 val message = PageLoadError.loadErrorMessage(
@@ -329,7 +475,7 @@ class BrowserFragment : Fragment() {
                 // belakang sheet, dan login 401 tetap jalan (Tutup =
                 // lihat form login aslinya; tidak ada override autentikasi
                 // di fragment ini, jadi perilaku auth WebView tidak berubah).
-                if (!request.isForMainFrame) return
+                if (activeWebViewOrNull() !== view || !request.isForMainFrame) return
                 val status = errorResponse.statusCode
                 if (status < 400) return
                 val failingUrl = request.url.toString()
@@ -340,81 +486,23 @@ class BrowserFragment : Fragment() {
         }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, progress: Int) {
+                if (activeWebViewOrNull() !== view || pipVisibility.isNotEmpty()) return
                 binding.progressBar.visibility = View.VISIBLE
                 binding.progressBar.progress = progress
             }
 
             override fun onReceivedTitle(view: WebView, title: String?) {
-                if (!title.isNullOrBlank()) activeTab?.title = title
+                if (activeWebViewOrNull() === view && !title.isNullOrBlank()) activeTab?.title = title
             }
         }
-        binding.goButton.setOnClickListener { navigate() }
-        binding.bookmarkButton.setOnClickListener { addBookmark() }
-        binding.readingListButton.setOnClickListener { showReadingListDialog() }
-        binding.printButton.setOnClickListener { printPage() }
-        binding.downloadButton.setOnClickListener { downloadLastMedia() }
-        binding.autofillButton.setOnClickListener { autofillForCurrentHost() }
-        binding.forensicsButton.setOnClickListener {
-            (requireActivity() as MainActivity).showForensics()
+        webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+            if (activeWebViewOrNull() === webView) binding.findCount.text =
+                if (numberOfMatches == 0) "0/0" else "${activeMatchOrdinal + 1}/$numberOfMatches"
         }
-        binding.readerButton.setOnClickListener { showReaderMode() }
-        binding.translateButton.setOnClickListener { translatePage() }
-        binding.siteSettingsButton.setOnClickListener { showSiteSettings() }
-        binding.findButton.setOnClickListener { showFindBar() }
-        binding.tabsButton.setOnClickListener { showTabSwitcher() }
-        binding.menuButton.setOnClickListener { showPagedMenu() }
-        binding.findNextButton.setOnClickListener { findNext() }
-        binding.findPrevButton.setOnClickListener { findPrev() }
-        binding.findCloseButton.setOnClickListener { hideFindBar() }
-        binding.findInput.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(editable: android.text.Editable?) {
-                findText = editable?.toString() ?: ""
-                if (findText.isEmpty()) {
-                    binding.webView.clearMatches()
-                    binding.findCount.text = "0/0"
-                } else {
-                    binding.webView.findAllAsync(findText)
-                }
-            }
-        })
-        binding.findInput.setOnEditorActionListener { _, _, _ -> findNext(); true }
-        binding.webView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
-            binding.findCount.text = if (numberOfMatches == 0) "0/0" else "${activeMatchOrdinal + 1}/$numberOfMatches"
-        }
-        binding.backButton.setOnClickListener { if (webView.canGoBack()) webView.goBack() }
-        binding.forwardButton.setOnClickListener { if (webView.canGoForward()) webView.goForward() }
-        // --- Gestur (v0.8.2, parity iOS) ---
-        // Tombol reload: klik = reload, tahan = hard reload (tanpa cache).
-        binding.reloadButton.setOnClickListener { webView.reload() }
-        binding.reloadButton.setOnLongClickListener { hardReload(); true }
-        // Tahan tombol back = daftar riwayat mundur (ala iOS long-press back).
-        binding.backButton.setOnLongClickListener { showBackHistory(); true }
-        // Tarik refresh: SwipeRefreshLayout membungkus WebView di layout.
-        binding.refreshLayout?.let { swipe ->
-            swipe.isEnabled = MjrSettings(requireContext()).gesturesEnabled
-            swipe.setOnRefreshListener { webView.reload() }
-        }
-        setupEdgeSwipe()
-        setupPillSwipe()
-        setupBackPressed()
-        binding.addressBar.setOnEditorActionListener { _, _, _ -> navigate(); true }
-        if (savedInstanceState == null) {
-            // Batch C: pulihkan tab tersimpan (bukan incognito) bila ada;
-            // tanpa file tersimpan, perilaku lama: satu tab halaman awal.
-            if (!restorePersistedTabs()) {
-                val tab = BrowserTab(UUID.randomUUID().toString(), "Tab baru", "", null, isStartPage = true)
-                tabs.add(tab)
-                activeTab = tab
-                showStartPage(true)
-            }
-        }
-        refreshTabsButton()
-        return binding.root
+        setupEdgeSwipe(webView)
     }
 
-    val currentUrl: String get() = _binding?.webView?.url ?: ""
+    val currentUrl: String get() = if (activeTab?.isStartPage != false) "" else activeWebViewOrNull()?.url ?: ""
 
     // --- Akses alat agen AI (v0.7.0 Batch B) ---
     /** Jalankan blok di UI thread dan tunggu hasilnya (alat AI dipanggil dari thread pekerja). */
@@ -435,7 +523,7 @@ class BrowserFragment : Fragment() {
     /** Daftar tab untuk alat agen (id, judul, URL, aktif, incognito). */
     fun tabInfos(): List<AiTabInfo> {
         val active = activeTab
-        return tabs.map { AiTabInfo(it.id, it.title, it.url, it == active, it.isIncognito) }
+        return tabs.filterNot { it.isIncognito }.map { AiTabInfo(it.id, it.title, it.url, it == active, false) }
     }
 
     /** Tab untuk backup (Batch E): bukan tab incognito / halaman awal. */
@@ -481,7 +569,7 @@ class BrowserFragment : Fragment() {
     // v0.7.0 Batch D: eval tanpa menunggu hasil (aman dari thread UI —
     // evalPageJs mengembalikan "" di thread utama tanpa mengevaluasi).
     fun evalPageJsAsync(script: String) {
-        val wv = _binding?.webView ?: return
+        val wv = activeWebViewOrNull() ?: return
         if (Looper.getMainLooper().thread == Thread.currentThread()) {
             wv.evaluateJavascript(script, null)
         } else {
@@ -568,7 +656,7 @@ class BrowserFragment : Fragment() {
         var out: String? = null
         val latch = CountDownLatch(1)
         activity?.runOnUiThread {
-            _binding?.webView?.evaluateJavascript(script) { value ->
+            activeWebViewOrNull()?.evaluateJavascript(script) { value ->
                 out = value
                 latch.countDown()
             } ?: latch.countDown()
@@ -591,14 +679,11 @@ class BrowserFragment : Fragment() {
 
     private fun saveActiveTabState() {
         val tab = activeTab ?: return
-        val webView = _binding?.webView ?: return
+        val webView = activeWebViewOrNull() ?: return
+        if (tab.isStartPage) return
         tab.url = webView.url ?: tab.url
         tab.title = webView.title ?: tab.title
-        // v0.6.0: tab incognito tidak menyimpan state (tanpa cache persisten).
-        if (tab.isIncognito) {
-            tab.state = null
-            return
-        }
+        // Both types keep only in-memory navigation bundles; private never persists to disk.
         val bundle = Bundle()
         webView.saveState(bundle)
         tab.state = bundle
@@ -647,7 +732,7 @@ class BrowserFragment : Fragment() {
         activeTab = restored
         restored.lastUsedAt = System.currentTimeMillis()
         showStartPage(false)
-        binding.webView.loadUrl(restored.url)
+        activeWebView.loadUrl(restored.url)
         binding.addressBar.setText(restored.url)
         return true
     }
@@ -665,92 +750,61 @@ class BrowserFragment : Fragment() {
 
     private fun switchTab(tab: BrowserTab) {
         if (tab == activeTab) return
-        // Sheet error milik tab lama tidak boleh menutupi tab baru.
+        if (tab.isIncognito && !ensurePrivateView()) return
         dismissPageErrorSheet()
         saveActiveTabState()
+        lastMediaJson = null
         activeTab = tab
-        // Batch C: pindah ke tab = tab itu baru dipakai; simpan sesudah pindah.
+        mountActiveWebView()
         tab.lastUsedAt = System.currentTimeMillis()
-        val webView = binding.webView
-        // v0.6.0: incognito = tanpa cache; keluar dari incognito = bersihkan cache.
-        webView.settings.cacheMode = if (tab.isIncognito) {
-            android.webkit.WebSettings.LOAD_NO_CACHE
-        } else {
-            android.webkit.WebSettings.LOAD_DEFAULT
-        }
-        if (tab.isIncognito) webView.clearCache(true)
+        val webView = activeWebView
+        webView.stopLoading()
+        webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
         if (tab.isStartPage) {
             showStartPage(true)
             binding.addressBar.setText("")
         } else if (tab.state != null) {
             showStartPage(false)
-            webView.restoreState(tab.state!!)
+            if (webView.restoreState(tab.state!!) == null) webView.loadUrl(tab.url)
         } else {
             showStartPage(false)
             webView.loadUrl(tab.url)
         }
-        binding.addressBar.hint = if (tab.isIncognito) "Incognito — tanpa cache" else "Cari atau ketik URL"
+        binding.addressBar.hint = if (tab.isIncognito) "Samaran — profil terpisah" else "Cari atau ketik URL"
         applySiteSettingsFor(tab.url)
-        refreshTabsButton()
-        persistTabs()
-        // Proxy live (F2): pengaturan tersimpan diterapkan ulang untuk
-        // WebView bersama ini — menjangkau tab baru termasuk incognito.
-        applyProxyLive()
+        refreshTabsButton(); persistTabs(); applyProxyLive()
     }
 
-    /** Tab baru; tanpa URL = tab halaman awal (v0.7.0, port iOS showsStartPage). */
     private fun newTab(url: String? = null, incognito: Boolean = false, groupId: String? = null) {
+        if (incognito && !ensurePrivateView()) return
         dismissPageErrorSheet()
-        saveActiveTabState()
+        saveActiveTabState(); lastMediaJson = null
         val tab = BrowserTab(UUID.randomUUID().toString(), "Tab baru", url ?: "", null, incognito, groupId, isStartPage = url == null)
-        tabs.add(tab)
-        activeTab = tab
-        binding.webView.settings.cacheMode = if (incognito) {
-            android.webkit.WebSettings.LOAD_NO_CACHE
-        } else {
-            android.webkit.WebSettings.LOAD_DEFAULT
-        }
+        tabs.add(tab); activeTab = tab
+        mountActiveWebView()
+        activeWebView.stopLoading()
+        activeWebView.settings.cacheMode = WebSettings.LOAD_DEFAULT
         if (url == null) {
-            showStartPage(true)
-            binding.addressBar.setText("")
+            showStartPage(true); binding.addressBar.setText("")
         } else {
-            showStartPage(false)
-            binding.webView.loadUrl(url)
-            binding.addressBar.setText(url)
+            showStartPage(false); activeWebView.loadUrl(url); binding.addressBar.setText(url)
         }
-        binding.addressBar.hint = if (incognito) "Incognito — tanpa cache" else "Cari atau ketik URL"
-        refreshTabsButton()
-        persistTabs()
-        // Proxy live (F2): lihat applyProxyLive — tab baru termasuk
-        // incognito memakai WebView bersama yang sama.
-        applyProxyLive()
+        binding.addressBar.hint = if (incognito) "Samaran — profil terpisah" else "Cari atau ketik URL"
+        refreshTabsButton(); persistTabs(); applyProxyLive()
     }
 
     private fun closeTab(tab: BrowserTab) {
-        // Tab halaman awal tidak dicatat (ala iOS: tab start page tidak
-        // pernah masuk tumpukan tab yang ditutup). Tab incognito juga tidak
-        // dicatat (v0.6.0).
         if (!tab.isIncognito && !tab.isStartPage && tab.url.isNotEmpty()) closedTabs.record(tab.title, tab.url)
-        if (tab.isIncognito) binding.webView.clearCache(true)
-        if (tabs.size == 1) {
-            // Tab terakhir: reset jadi halaman awal yang segar (ala iOS),
-            // bukan menutup aplikasi.
-            tab.state = null
-            tab.url = ""
-            tab.title = "Tab baru"
-            tab.isStartPage = true
-            activeTab = tab
-            showStartPage(true)
-            binding.addressBar.setText("")
-            refreshTabsButton()
-            persistTabs()
-            return
-        }
         val idx = tabs.indexOf(tab)
+        if (idx < 0) return
         val wasActive = tab == activeTab
         tabs.remove(tab)
-        if (wasActive) switchTab(tabs[maxOf(0, idx - 1)]) else refreshTabsButton()
-        persistTabs()
+        if (wasActive) {
+            activeTab = null
+            if (tabs.isEmpty()) newTab() else switchTab(tabs[maxOf(0, idx - 1)])
+        }
+        if (tabs.none { it.isIncognito }) destroyPrivateProfile()
+        refreshTabsButton(); persistTabs()
     }
 
     /** Tampilkan/sembunyikan panel halaman awal (v0.7.0). */
@@ -758,8 +812,8 @@ class BrowserFragment : Fragment() {
         _binding?.let {
             it.startPageScroll.visibility = if (show) View.VISIBLE else View.GONE
             it.refreshLayout?.visibility = if (show) View.GONE else View.VISIBLE
-            it.webView.visibility = if (show) View.GONE else View.VISIBLE
-            backPressedCallback?.isEnabled = !show && it.webView.canGoBack()
+            activeWebView.visibility = if (show) View.GONE else View.VISIBLE
+            backPressedCallback?.isEnabled = !show && activeWebView.canGoBack()
             if (show) buildStartPage()
         }
     }
@@ -771,7 +825,7 @@ class BrowserFragment : Fragment() {
      * Mengembalikan true kalau aksi ditangani.
      */
     fun handleShortcut(match: ShortcutMatch): Boolean {
-        val webView = _binding?.webView ?: return false
+        val webView = activeWebViewOrNull() ?: return false
         when (match.action) {
             ShortcutAction.NewTab -> newTab()
             ShortcutAction.CloseTab -> activeTab?.let { closeTab(it) }
@@ -807,8 +861,8 @@ class BrowserFragment : Fragment() {
     /** Muat ulang tanpa cache (Ctrl+Shift+R / tahan tombol reload). */
     private fun hardReload() {
         hardReloadPending = true
-        binding.webView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
-        binding.webView.reload()
+        activeWebView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        activeWebView.reload()
     }
 
     /** Fokus address bar + pilih semua teks + tampilkan keyboard (Ctrl+L). */
@@ -853,8 +907,7 @@ class BrowserFragment : Fragment() {
      * Tidak mengganggu scroll halaman: gerakan vertikal / dari tengah layar
      * diteruskan ke WebView seperti biasa.
      */
-    private fun setupEdgeSwipe() {
-        val webView = binding.webView
+    private fun setupEdgeSwipe(webView: WebView) {
         val density = resources.displayMetrics.density
         val edgePx = 48f * density
         val detectPx = 24f * density
@@ -963,7 +1016,7 @@ class BrowserFragment : Fragment() {
     private fun setupBackPressed() {
         val callback = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
-                val wv = _binding?.webView ?: return
+                val wv = activeWebViewOrNull() ?: return
                 if (wv.visibility == View.VISIBLE && wv.canGoBack()) wv.goBack()
                 else {
                     isEnabled = false
@@ -977,7 +1030,7 @@ class BrowserFragment : Fragment() {
 
     /** Tahan tombol back = pilih halaman dari riwayat mundur (ala iOS long-press back). */
     private fun showBackHistory() {
-        val list = binding.webView.copyBackForwardList()
+        val list = activeWebView.copyBackForwardList()
         if (list.currentIndex <= 0) {
             Toast.makeText(requireContext(), "Tidak ada riwayat mundur.", Toast.LENGTH_SHORT).show()
             return
@@ -986,7 +1039,7 @@ class BrowserFragment : Fragment() {
         val titles = items.map { it.title?.takeIf { t -> t.isNotBlank() } ?: it.url }.toTypedArray()
         AlertDialog.Builder(requireContext())
             .setTitle("Riwayat mundur")
-            .setItems(titles) { _, which -> binding.webView.loadUrl(items[which].url) }
+            .setItems(titles) { _, which -> activeWebView.loadUrl(items[which].url) }
             .show()
     }
 
@@ -1169,17 +1222,20 @@ class BrowserFragment : Fragment() {
             BrowserMenuItem("📖", "Mode baca") { showReaderMode() },
             BrowserMenuItem("🌐", "Terjemah") { translatePage() },
             BrowserMenuItem("⚙", "Pengaturan situs") { showSiteSettings() },
+            BrowserMenuItem("🌐", "Ganti proxy") { ProxyProfileActions.showQuickSwitch(requireContext()) { reloadActiveTab() } },
+            BrowserMenuItem("🗑", "Hapus data situs") { deleteCurrentSiteData() },
+            BrowserMenuItem("▣", "PiP video web") { enterWebPip() },
             BrowserMenuItem("🔎", "Cari di halaman") { showFindBar() },
             BrowserMenuItem("＋", "Tab baru") { newTab() },
             BrowserMenuItem("◉", "Tab incognito") { newTab(incognito = true) },
             BrowserMenuItem("📁", "Grup baru…") { showNewGroupDialog() },
-            BrowserMenuItem("↻", "Muat ulang") { binding.webView.reload() },
+            BrowserMenuItem("↻", "Muat ulang") { activeWebView.reload() },
             BrowserMenuItem("⟳", "Hard reload") { hardReload() },
             BrowserMenuItem("↩", "Riwayat mundur") { showBackHistory() },
             BrowserMenuItem("↪", "Buka tab ditutup") { reopenClosedTab() },
             BrowserMenuItem("⧉", "Salin URL") { copyCurrentUrl() },
-            BrowserMenuItem("←", "Kembali") { if (binding.webView.canGoBack()) binding.webView.goBack() },
-            BrowserMenuItem("→", "Maju") { if (binding.webView.canGoForward()) binding.webView.goForward() },
+            BrowserMenuItem("←", "Kembali") { if (activeWebView.canGoBack()) activeWebView.goBack() },
+            BrowserMenuItem("→", "Maju") { if (activeWebView.canGoForward()) activeWebView.goForward() },
             BrowserMenuItem("⬇", "Ke Unduhan") { (requireActivity() as MainActivity).navigateToDownloads() },
             BrowserMenuItem("🛠", "Ke Tools") { (requireActivity() as MainActivity).navigateToTools() }
         )
@@ -1187,6 +1243,101 @@ class BrowserFragment : Fragment() {
             items.add(13, BrowserMenuItem("🗂", "Kelola grup…") { showManageGroupsDialog() })
         }
         return items
+    }
+
+    /** v1.3.50: hapus data site pada profil WebView tab aktif, tidak menggunakan clearAll. */
+    private var pipView: WebView? = null
+    private val pipVisibility = linkedMapOf<View, Int>()
+    private val pipRestore = """(function(){const s=document.getElementById('mjr-native-pip-style');if(s)s.remove();document.querySelectorAll('[data-mjr-native-pip]').forEach(v=>v.removeAttribute('data-mjr-native-pip'));})()"""
+
+    /** Native Activity PiP, displaying the existing WebView video (not a separate player). */
+    private fun enterWebPip() {
+        val ctx = requireContext()
+        val act = activity as? MainActivity ?: return
+        if (!act.supportsBrowserPip()) {
+            Toast.makeText(ctx, "Picture-in-Picture tidak tersedia pada perangkat ini.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val view = activeWebViewOrNull() ?: return
+        val tabId = activeTabId()
+        if (activeTab?.isStartPage != false) return
+        val script = """
+            (function(){
+              const videos=[...document.querySelectorAll('video')].filter(v=>v.readyState>=2 && v.videoWidth>0);
+              videos.sort((a,b)=>b.videoWidth*b.videoHeight-a.videoWidth*a.videoHeight);
+              const v=videos[0]; if(!v)return {status:'no-video'};
+              if(v.disablePictureInPicture)return {status:'denied'};
+              v.setAttribute('data-mjr-native-pip','1');
+              const style=document.createElement('style'); style.id='mjr-native-pip-style';
+              style.textContent='html,body{background:#000!important;overflow:hidden!important}body *{visibility:hidden!important}video[data-mjr-native-pip]{visibility:visible!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;object-fit:contain!important;z-index:2147483647!important}';
+              document.documentElement.appendChild(style);
+              return {status:'ok',width:v.videoWidth,height:v.videoHeight};
+            })()
+        """.trimIndent()
+        view.evaluateJavascript(script) { raw ->
+            if (activeTabId() != tabId || activeWebViewOrNull() !== view) {
+                view.evaluateJavascript(pipRestore, null); return@evaluateJavascript
+            }
+            val result = runCatching { org.json.JSONObject(raw) }.getOrNull()
+            if (result?.optString("status") != "ok") {
+                Toast.makeText(ctx, if (result?.optString("status") == "denied") "Situs melarang PiP." else "Video frame utama tidak ditemukan.", Toast.LENGTH_SHORT).show()
+                return@evaluateJavascript
+            }
+            pipView = view
+            val width = result.optInt("width", 16).coerceAtLeast(1)
+            val height = result.optInt("height", 9).coerceAtLeast(1)
+            if (!act.enterBrowserPip(width, height)) setPipChrome(false)
+        }
+    }
+
+    fun setPipChrome(enabled: Boolean) {
+        val root = _binding?.root as? ViewGroup ?: return
+        if (enabled) {
+            if (pipVisibility.isNotEmpty()) return
+            for (i in 0 until root.childCount) {
+                val child = root.getChildAt(i)
+                if (child === binding.refreshLayout) continue
+                pipVisibility[child] = child.visibility; child.visibility = View.GONE
+            }
+        } else {
+            for ((child, visibility) in pipVisibility) child.visibility = visibility
+            pipVisibility.clear()
+            pipView?.evaluateJavascript(pipRestore, null); pipView = null
+        }
+    }
+
+    private fun deleteCurrentSiteData() {
+        val ctx = requireContext()
+        val url = currentUrl
+        val tabId = activeTabId()
+        val host = runCatching { java.net.URI(url).host }.getOrNull()
+        if (!isHttpUrl(url) || host.isNullOrBlank() || activeTab?.isStartPage != false) {
+            Toast.makeText(ctx, "Buka halaman web terlebih dahulu.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DELETE_BROWSING_DATA)) {
+            Toast.makeText(ctx, "WebView ini belum mendukung hapus data per situs. Perbarui Android System WebView.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle("Hapus data situs ini?")
+            .setMessage("Hapus cookie, cache dan penyimpanan situs $host beserta subdomain terkait? Kamu akan keluar dari akun situs tersebut.")
+            .setNegativeButton("Batal", null)
+            .setPositiveButton("Hapus") { _, _ ->
+                // Pastikan situs yang dikonfirmasi masih menjadi halaman aktif.
+                if (activeTabId() != tabId || currentUrl != url) return@setPositiveButton
+                try {
+                    androidx.webkit.WebStorageCompat.deleteBrowsingDataForSite(
+                        (if (isPrivateActive()) androidx.webkit.WebViewCompat.getProfile(activeWebView).webStorage
+                            else android.webkit.WebStorage.getInstance()), host, Runnable {
+                            Toast.makeText(ctx, "Pembersihan data situs selesai.", Toast.LENGTH_SHORT).show()
+                            if (activeTabId() == tabId && currentUrl == url) reloadActiveTab()
+                        })
+                } catch (e: Exception) {
+                    Toast.makeText(ctx, "Gagal menghapus data situs: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            .show()
     }
 
     /** Dialog menu grid berpaging. */
@@ -1530,7 +1681,7 @@ class BrowserFragment : Fragment() {
     private fun applySiteSettingsFor(url: String) {
         val host = SiteSettingsStore.hostOf(url) ?: return
         val setting = SiteSettingsStore.getForHost(loadSiteSettings(), host)
-        val webView = _binding?.webView ?: return
+        val webView = activeWebViewOrNull() ?: return
         val defaultUa = android.webkit.WebSettings.getDefaultUserAgent(requireContext())
         // Port iOS v1.3.48: GitHub selalu mobile, kalahkan mode desktop per situs.
         val ua = if (host == "github.com" || host.endsWith(".github.com")) DEFAULT_MOBILE_UA
@@ -1643,13 +1794,13 @@ class BrowserFragment : Fragment() {
                 map[host] = setting
                 saveSiteSettings(map)
                 applySiteSettingsFor(url)
-                binding.webView.reload()
+                activeWebView.reload()
             }
             .setNeutralButton("Reset") { _, _ ->
                 map.remove(host)
                 saveSiteSettings(map)
                 applySiteSettingsFor(url)
-                binding.webView.reload()
+                activeWebView.reload()
             }
             .setNegativeButton("Batal", null)
             .show()
@@ -1666,17 +1817,17 @@ class BrowserFragment : Fragment() {
     private fun hideFindBar() {
         binding.findBar.visibility = View.GONE
         findText = ""
-        binding.webView.clearMatches()
+        activeWebView.clearMatches()
     }
 
     private fun findNext() {
         if (findText.isEmpty()) return
-        binding.webView.findNext(true)
+        activeWebView.findNext(true)
     }
 
     private fun findPrev() {
         if (findText.isEmpty()) return
-        binding.webView.findNext(false)
+        activeWebView.findNext(false)
     }
 
     /** Muat URL dari luar (mis. hasil pindaian QR). */
@@ -1695,7 +1846,7 @@ class BrowserFragment : Fragment() {
         } catch (_: Exception) { }
         activeTab?.let { it.isStartPage = false; it.url = u }
         showStartPage(false)
-        _binding?.webView?.loadUrl(u)
+        activeWebViewOrNull()?.loadUrl(u)
     }
 
     /**
@@ -1704,7 +1855,7 @@ class BrowserFragment : Fragment() {
      * dibuka setelah perubahan diterapkan).
      */
     fun reloadActiveTab() {
-        _binding?.webView?.reload()
+        activeWebViewOrNull()?.reload()
     }
 
     // --- Sheet error halaman (port iOS 1.2.84, F2) + proxy live ---
@@ -1872,7 +2023,7 @@ class BrowserFragment : Fragment() {
             ).apply { topMargin = dp(16) }
             setOnClickListener {
                 dismissPageErrorSheet()
-                _binding?.webView?.reload()
+                activeWebViewOrNull()?.reload()
             }
         })
         val buttonRow = LinearLayout(ctx).apply {
@@ -1915,7 +2066,7 @@ class BrowserFragment : Fragment() {
      * Hasil string dibungkus tanda kutip JSON oleh WebView — dibuka
      * dengan JSONObject.quote-unwrap di pemanggil bila perlu. */
     fun evalAsync(js: String, onResult: (String?) -> Unit) {
-        _binding?.webView?.evaluateJavascript(js, onResult)
+        activeWebViewOrNull()?.evaluateJavascript(js, onResult)
     }
 
     /** Isi otomatis kata sandi untuk host halaman saat ini. */
@@ -1940,7 +2091,7 @@ class BrowserFragment : Fragment() {
             binding.addressBar.hint = "Tidak ada kata sandi tersimpan untuk $host."
             return
         }
-        _binding?.webView?.evaluateJavascript(AutofillScript.build(entries[0]), null)
+        activeWebViewOrNull()?.evaluateJavascript(AutofillScript.build(entries[0]), null)
         binding.addressBar.hint = "Kata sandi diisi untuk " + entries[0].site + "."
     }
 
@@ -1957,7 +2108,7 @@ class BrowserFragment : Fragment() {
         ) ?: url
         activeTab?.let { it.isStartPage = false }
         showStartPage(false)
-        binding.webView.loadUrl(url)
+        activeWebView.loadUrl(url)
     }
 
     // --- Halaman awal / favorit / daftar bacaan / cetak / zoom (v0.7.0, port iOS) ---
@@ -1968,9 +2119,9 @@ class BrowserFragment : Fragment() {
         val settings = MjrSettings(requireContext())
         val map = SiteZoom.mapFromJson(settings.siteZoomJson)
         val scale = SiteZoom.zoomScaleFor(host, map)
-        binding.webView.evaluateJavascript(SiteZoom.applyZoomScript(scale), null)
+        activeWebView.evaluateJavascript(SiteZoom.applyZoomScript(scale), null)
         try {
-            binding.webView.evaluateJavascript(SiteZoom.pinchZoomScript(requireContext()), null)
+            activeWebView.evaluateJavascript(SiteZoom.pinchZoomScript(requireContext()), null)
         } catch (_: Exception) {
             // pinch-zoom.js tidak ikut ter-copy: zoom tetap jalan.
         }
@@ -2055,7 +2206,7 @@ class BrowserFragment : Fragment() {
         val jobName = (tab.title.ifBlank { "Halaman" }) + " — MJR Browser"
         val printManager = requireContext().getSystemService(android.content.Context.PRINT_SERVICE)
             as android.print.PrintManager
-        val adapter = binding.webView.createPrintDocumentAdapter(jobName)
+        val adapter = activeWebView.createPrintDocumentAdapter(jobName)
         printManager.print(jobName, adapter, android.print.PrintAttributes.Builder().build())
     }
 
@@ -2162,6 +2313,10 @@ class BrowserFragment : Fragment() {
         } catch (_: Exception) {
             StartPageSections.ORDER.map { StartPageSectionConfig(it, true) }
         }
+        if (isPrivateActive()) {
+            content.addView(TextView(ctx).apply { text = "Samaran · cookie dan storage terpisah sampai tab samaran terakhir ditutup." })
+            return
+        }
         val effectiveSections = sections.ifEmpty { StartPageSections.ORDER.map { StartPageSectionConfig(it, true) } }
         for (section in effectiveSections) {
             if (!section.visible) continue
@@ -2190,7 +2345,7 @@ class BrowserFragment : Fragment() {
         val url = SearchEngine.resolveAddressInput(query, MjrSettings(requireContext()).searchEngine) ?: return
         activeTab?.let { it.isStartPage = false }
         showStartPage(false)
-        binding.webView.loadUrl(url)
+        activeWebView.loadUrl(url)
     }
 
     private fun buildFavoritesSection(content: LinearLayout, settings: MjrSettings) {
@@ -2600,7 +2755,11 @@ class BrowserFragment : Fragment() {
 
     override fun onDestroyView() {
         dismissPageErrorSheet()
-        super.onDestroyView()
+        setPipChrome(false)
+        destroyPrivateProfile()
+        _binding?.webView?.let { (it.parent as? ViewGroup)?.removeView(it); it.stopLoading(); it.destroy() }
+        tabs.clear(); activeTab = null
         _binding = null
+        super.onDestroyView()
     }
 }
