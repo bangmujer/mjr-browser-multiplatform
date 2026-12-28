@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private var currentTabId = R.id.nav_browser
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        MjrSync.applyTheme(applicationContext)
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)

@@ -247,6 +247,10 @@ class MjrSettings(context: Context) {
         get() = prefs.getString("proxy_type", "HTTP") ?: "HTTP"
         set(v) = prefs.edit().putString("proxy_type", v).apply()
 
+    var syncTheme: String
+        get() = prefs.getString("sync_theme", "system") ?: "system"
+        set(v) = prefs.edit().putString("sync_theme", v).apply()
+
     var proxyProfiles: List<ProxyProfile>
         get() = ProxyProfile.decode(prefs.getString("proxy_profiles", "[]") ?: "[]")
         set(value) = prefs.edit().putString("proxy_profiles", ProxyProfile.encode(value)).apply()

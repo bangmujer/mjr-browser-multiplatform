@@ -147,10 +147,30 @@ object MjrSync {
             require(r.status == 200) { "Sync gagal (HTTP ${r.status})." }
             return parse(String(SyncCrypto.decrypt(r.data, pass), Charsets.UTF_8)) to r.version
         }
-        fun push(name: String, items: List<Item>, version: Long) {
-            val r = req("PUT", "/sync/$name", SyncCrypto.encrypt(encode(name, items).toByteArray(Charsets.UTF_8), pass), version)
-            require(r.status == 200) { if (r.status == 409) "Konflik sync $name — ulangi." else "Upload sync gagal (HTTP ${r.status})." }
+        fun pullSettings(): Pair<JSONObject, Long> {
+            val r = req("GET", "/sync/settings")
+            if (r.status == 404) return JSONObject() to 0L
+            require(r.status == 200) { "Sync pengaturan gagal (HTTP ${r.status})." }
+            return JSONObject(String(SyncCrypto.decrypt(r.data, pass), Charsets.UTF_8)) to r.version
         }
+        fun push(name: String, json: String, version: Long): Long {
+            val r = req("PUT", "/sync/$name", SyncCrypto.encrypt(json.toByteArray(Charsets.UTF_8), pass), version)
+            require(r.status == 200) { if (r.status == 409) "Konflik sync $name — ulangi." else "Upload sync gagal (HTTP ${r.status})." }
+            return if (r.version > 0) r.version else runCatching { JSONObject(String(r.data, Charsets.UTF_8)).optLong("version") }.getOrDefault(0)
+        }
+    }
+    fun normalizeTheme(theme: String): String = when (theme) {
+        "premiumDark", "premium-dark" -> "premiumDark"
+        "premiumLight", "premium-light" -> "premiumLight"
+        else -> "system"
+    }
+    fun applyTheme(context: Context) {
+        val mode = when (MjrSettings(context).syncTheme) {
+            "premiumDark" -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+            "premiumLight" -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
+            else -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        }
+        androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(mode)
     }
     @Synchronized
     fun run(ctx: Context, endpoint: String, newToken: String, pass: String) {
@@ -159,14 +179,38 @@ object MjrSync {
         val prefs = ctx.getSharedPreferences("mjr_sync", Context.MODE_PRIVATE)
         val saved = if (prefs.getString("endpoint", defaultEndpoint) == base) SecretStore.get(tokenKey).orEmpty() else ""
         val client = Client(ctx, base, newToken.ifBlank { saved }, pass)
+        require(SecretStore.encrypted) { "Penyimpanan token terenkripsi diperlukan." }
         if (client.token.isBlank()) client.pair()
-        // Decrypt all collections first, so a wrong passphrase cannot overwrite them.
+        val account = java.security.MessageDigest.getInstance("SHA-256").digest((base + "\n" + client.token).toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val versionsKey = "mjr_sync_versions_" + account
+        val known = runCatching { JSONObject(SecretStore.get(versionsKey) ?: "{}") }.getOrElse { JSONObject() }
+        fun remember(name: String, version: Long) {
+            if (version > 0) { known.put(name, version); SecretStore.set(versionsKey, known.toString()) }
+        }
+        // Every collection is authenticated before any upload.
         val remote = collections.associateWith { client.pull(it) }
+        val (remoteSettings, settingsVersion) = client.pullSettings()
         for (name in collections) {
             val (items, version) = remote.getValue(name)
-            val merged = merge(name, items, local(ctx, name))
-            client.push(name, merged, version)
-            apply(ctx, name, merge(name, merged, local(ctx, name)))
+            val current = local(ctx, name)
+            val previous = known.optLong(name)
+            if (previous > 0 && version > previous) {
+                apply(ctx, name, items); remember(name, version)
+                continue
+            }
+            val merged = if (previous > 0 && previous == version) current else merge(name, items, current)
+            val pushed = client.push(name, encode(name, merged), version)
+            if (local(ctx, name) == current) apply(ctx, name, merged)
+            remember(name, pushed)
+        }
+        val localSettings = MjrSettings(ctx)
+        if (settingsVersion > known.optLong("settings") && remoteSettings.opt("ThemeVariant") is String) {
+            localSettings.syncTheme = normalizeTheme(remoteSettings.getString("ThemeVariant"))
+            remember("settings", settingsVersion)
+        } else {
+            remoteSettings.put("ThemeVariant", normalizeTheme(localSettings.syncTheme))
+            remember("settings", client.push("settings", remoteSettings.toString(), settingsVersion))
         }
         SecretStore.set(tokenKey, client.token)
         prefs.edit().putString("endpoint", base).putLong("last", System.currentTimeMillis()).apply()

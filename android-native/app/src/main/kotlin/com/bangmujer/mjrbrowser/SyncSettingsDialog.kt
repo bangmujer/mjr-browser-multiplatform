@@ -36,7 +36,7 @@ object SyncSettingsDialog {
         val token = secret("Token pairing (opsional)")
         val pass = secret("Passphrase, minimal 8 karakter")
         val status = TextView(activity).apply {
-            text = "Sync manual mengirim bookmark, daftar bacaan dan riwayat browser terenkripsi ke endpoint di atas. Penghapusan tidak disinkronkan. Masukkan token perangkat tepercaya untuk akun yang sama."
+            text = "Sync manual mengirim bookmark, daftar bacaan, riwayat dan tema terenkripsi ke endpoint di atas. Sync pertama menggabungkan data; berikutnya versi remote terbaru menang. Masukkan token akun dari perangkat tepercaya."
         }
         panel.addView(status); panel.addView(endpoint); panel.addView(token); panel.addView(pass)
         val dialog = AlertDialog.Builder(activity)
@@ -62,7 +62,7 @@ object SyncSettingsDialog {
                         if (dialog.isShowing && !activity.isFinishing) {
                             button.isEnabled = true
                             status.text = if (result.isSuccess) "Sync selesai." else "Sync gagal. Periksa endpoint, token, passphrase, dan koneksi."
-                            if (result.isSuccess) { token.setText(""); pass.setText("") }
+                            if (result.isSuccess) { token.setText(""); pass.setText(""); MjrSync.applyTheme(app) }
                         }
                     }
                 }.start()

@@ -34,6 +34,7 @@ class HistoryFragment : Fragment() {
     private lateinit var filesRoot: File
     private var filesDir: File? = null
     private var filesQuery = ""
+    private lateinit var fileActions: MyFilesActions
     private var filesSort = 0 // 0 terbaru, 1 nama, 2 ukuran
     private val packageIconExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
@@ -47,7 +48,8 @@ class HistoryFragment : Fragment() {
         fileSortSpinner = view.findViewById(R.id.fileSortSpinner)
         fileUpButton = view.findViewById(R.id.fileUpButton)
         filePathText = view.findViewById(R.id.filePathText)
-        filesRoot = (requireActivity() as MainActivity).downloadManager.downloadDir
+        filesRoot = (requireActivity() as MainActivity).downloadManager.downloadDir.canonicalFile
+        fileActions = MyFilesActions(requireContext(), filesRoot) { refreshFiles() }
         filesDir = filesRoot
         view.findViewById<Button>(R.id.openFolderButton).setOnClickListener {
             openFolder()
@@ -55,6 +57,11 @@ class HistoryFragment : Fragment() {
         view.findViewById<Button>(R.id.clearHistoryButton).setOnClickListener {
             HistoryStore.clear(requireContext())
             refresh()
+        }
+        view.findViewById<Button>(R.id.fileActionsButton).setOnClickListener {
+            fileActions.showFolderTools(filesDir ?: filesRoot) { file ->
+                if (file.isDirectory) { filesDir = file; refreshFiles() } else openFile(file)
+            }
         }
         view.findViewById<Button>(R.id.browserSyncButton).setOnClickListener {
             SyncSettingsDialog.show(requireActivity())
@@ -134,12 +141,12 @@ class HistoryFragment : Fragment() {
         filesContainer.removeAllViews()
         val root = filesRoot
         var dir = filesDir ?: root
-        if (!dir.absolutePath.startsWith(root.absolutePath)) dir = root
+        if (dir != root && !fileActions.visible(dir)) dir = root
         filesDir = dir
         filePathText.text = if (dir == root) "Folder unduhan"
             else dir.absolutePath.removePrefix(root.absolutePath).trimStart('/').replace('/', '/')
         fileUpButton.isEnabled = dir != root
-        var items = (dir.listFiles()?.toList() ?: emptyList())
+        var items = (dir.listFiles()?.toList() ?: emptyList()).filter(fileActions::visible)
         if (filesQuery.isNotEmpty()) {
             val q = filesQuery.lowercase()
             items = items.filter { it.name.lowercase().contains(q) }
@@ -196,25 +203,11 @@ class HistoryFragment : Fragment() {
                 })
             }
             row.addView(Button(ctx).apply {
-                text = "Hapus"
-                setOnClickListener { deleteFile(file) }
+                text = if (fileActions.favorite(file)) "★ ⋮" else "⋮"
+                setOnClickListener { fileActions.show(file) }
             })
             filesContainer.addView(row)
         }
-    }
-
-    private fun deleteFile(file: File) {
-        AlertDialog.Builder(requireContext())
-            .setTitle("Hapus file?")
-            .setMessage("Hapus ${file.name}?")
-            .setPositiveButton("Hapus") { _, _ ->
-                try {
-                    if (file.isDirectory) file.deleteRecursively() else file.delete()
-                } catch (e: Exception) { }
-                refreshFiles()
-            }
-            .setNegativeButton("Batal", null)
-            .show()
     }
 
     private fun shareFile(file: File) {
