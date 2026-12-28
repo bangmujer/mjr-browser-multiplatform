@@ -1,0 +1,29 @@
+name: Android parity checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['port/ios-parity-android']
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile and run selected unit tests
+        working-directory: android-native
+        run: bash gradlew testDebugUnitTest --tests 'com.bangmujer.mjrbrowser.ProxyProfilesTest' --tests 'com.bangmujer.mjrbrowser.SyncParityTest' --console=plain
+      - name: Build debug APK
+        working-directory: android-native
+        run: bash gradlew assembleDebug --console=plain
