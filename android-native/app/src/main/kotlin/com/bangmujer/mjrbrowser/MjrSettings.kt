@@ -247,6 +247,20 @@ class MjrSettings(context: Context) {
         get() = prefs.getString("proxy_type", "HTTP") ?: "HTTP"
         set(v) = prefs.edit().putString("proxy_type", v).apply()
 
+    var proxyProfiles: List<ProxyProfile>
+        get() = ProxyProfile.decode(prefs.getString("proxy_profiles", "[]") ?: "[]")
+        set(value) = prefs.edit().putString("proxy_profiles", ProxyProfile.encode(value)).apply()
+
+    fun activeProxy(): ProxySettings = ProxySettings(proxyEnabled, proxyHost, proxyPort, proxyType)
+
+    /** Satu transaksi preferensi, supaya klien tidak membaca profil setengah tersimpan. */
+    fun selectProxy(profile: ProxyProfile?, enabled: Boolean = profile != null) {
+        val edit = prefs.edit().putBoolean("proxy_enabled", enabled && profile != null)
+        if (profile != null) edit.putString("proxy_host", profile.host)
+            .putInt("proxy_port", profile.port).putString("proxy_type", profile.type)
+        edit.apply()
+    }
+
     var customDns: String
         get() = prefs.getString("custom_dns", "") ?: ""
         set(v) = prefs.edit().putString("custom_dns", v).apply()
@@ -295,6 +309,7 @@ class MjrSettings(context: Context) {
         o.put("proxyHost", proxyHost)
         o.put("proxyPort", proxyPort)
         o.put("proxyType", proxyType)
+        o.put("proxyProfiles", org.json.JSONArray(ProxyProfile.encode(proxyProfiles)))
         o.put("customDns", customDns)
         return o
     }
@@ -356,6 +371,7 @@ class MjrSettings(context: Context) {
         if (o.has("proxyHost")) proxyHost = o.optString("proxyHost")
         if (o.has("proxyPort")) proxyPort = o.optInt("proxyPort")
         if (o.has("proxyType")) proxyType = o.optString("proxyType")
+        if (o.has("proxyProfiles")) proxyProfiles = ProxyProfile.decode(o.optJSONArray("proxyProfiles")?.toString() ?: "[]")
         if (o.has("customDns")) customDns = o.optString("customDns")
     }
 }

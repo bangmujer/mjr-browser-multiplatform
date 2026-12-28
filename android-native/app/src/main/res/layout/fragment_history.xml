@@ -32,6 +32,12 @@
             android:text="Hapus riwayat" />
     </LinearLayout>
 
+    <Button
+        android:id="@+id/browserSyncButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="MJR Sync (data browser)" />
+
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"

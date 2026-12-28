@@ -35,6 +35,7 @@ class HistoryFragment : Fragment() {
     private var filesDir: File? = null
     private var filesQuery = ""
     private var filesSort = 0 // 0 terbaru, 1 nama, 2 ukuran
+    private val packageIconExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -54,6 +55,9 @@ class HistoryFragment : Fragment() {
         view.findViewById<Button>(R.id.clearHistoryButton).setOnClickListener {
             HistoryStore.clear(requireContext())
             refresh()
+        }
+        view.findViewById<Button>(R.id.browserSyncButton).setOnClickListener {
+            SyncSettingsDialog.show(requireActivity())
         }
         fileSearchInput.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) { filesQuery = s.toString().trim(); refreshFiles() }
@@ -81,6 +85,11 @@ class HistoryFragment : Fragment() {
         }
         refresh()
         return view
+    }
+
+    override fun onDestroy() {
+        packageIconExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -150,10 +159,27 @@ class HistoryFragment : Fragment() {
         }
         for (file in items) {
             val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(TextView(ctx).apply {
+            val nameView = TextView(ctx).apply {
                 text = (if (file.isDirectory) "📁 " else "📄 ") + file.name +
                     (if (file.isDirectory) " • Folder" else " • ${DownloadEngine.formatBytes(file.length())}")
-            })
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            row.addView(nameView)
+            if (file.isFile && file.extension.lowercase() in setOf("apk", "ipa")) {
+                val appContext = ctx.applicationContext
+                packageIconExecutor.execute {
+                    val icon = PackageIcons.load(appContext, file) ?: return@execute
+                    activity?.runOnUiThread {
+                        if (!isAdded || nameView.parent != row || row.parent != filesContainer) return@runOnUiThread
+                        val pixels = (32 * resources.displayMetrics.density).toInt()
+                        val drawable = android.graphics.drawable.BitmapDrawable(resources, icon)
+                        drawable.setBounds(0, 0, pixels, pixels)
+                        nameView.setCompoundDrawables(drawable, null, null, null)
+                        nameView.compoundDrawablePadding = pixels / 4
+                        nameView.text = file.name + " • ${DownloadEngine.formatBytes(file.length())}"
+                    }
+                }
+            }
             if (file.isDirectory) {
                 row.addView(Button(ctx).apply {
                     text = "Buka"

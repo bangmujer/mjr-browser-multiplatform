@@ -10,16 +10,18 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="AI"
+        android:text="AI Asisten"
         android:textSize="26sp"
         android:textStyle="bold" />
 
-    <TextView
+    <Button
+        android:id="@+id/aiModelButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp"
-        android:text="Asisten AI terintegrasi"
-        android:textSize="13sp" />
+        android:layout_marginBottom="8dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="Pilih model" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -49,6 +51,16 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Pengaturan" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <Button android:id="@+id/aiProjectsButton" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="Proyek" />
+        <Button android:id="@+id/aiImageButton" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="Buat gambar" />
     </LinearLayout>
 
     <ScrollView
